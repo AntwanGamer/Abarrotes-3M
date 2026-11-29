@@ -413,40 +413,53 @@ class CatalogosRepository {
     return ConfiguracionNegocio.fromMap(res.first.toColumnMap());
   }
 
-  /// Guarda o actualiza la configuración del negocio.
+  /// Guarda o actualiza la configuración del negocio y ticket.
   Future<void> guardarConfiguracion({
     required String nombreNegocio,
     String? direccionNegocio,
     String? telefonoNegocio,
+    String? rfcNegocio,
+    String? encabezadoExtra,
     String? mensajeTicket,
+    String? pieTicketExtra,
+    String? logoBase64,
+    int lineasSuperior = 2,
+    int lineasInferior = 5,
+    bool incluirPrecioUnitario = true,
+    bool descripcionCompleta = false,
+    bool imprimirDatosCliente = false,
     required bool imprimirTicket,
   }) async {
     final now = DateTime.now().toIso8601String();
 
+    final payload = <String, dynamic>{
+      'nombre_negocio': nombreNegocio.trim(),
+      'direccion_negocio': direccionNegocio?.trim().isEmpty == true ? null : direccionNegocio?.trim(),
+      'telefono_negocio': telefonoNegocio?.trim().isEmpty == true ? null : telefonoNegocio?.trim(),
+      'rfc_negocio': rfcNegocio?.trim().isEmpty == true ? null : rfcNegocio?.trim(),
+      'encabezado_extra': encabezadoExtra?.trim().isEmpty == true ? null : encabezadoExtra?.trim(),
+      'mensaje_ticket': mensajeTicket?.trim().isEmpty == true ? null : mensajeTicket?.trim(),
+      'pie_ticket_extra': pieTicketExtra?.trim().isEmpty == true ? null : pieTicketExtra?.trim(),
+      'logo_base64': logoBase64?.trim().isEmpty == true ? null : logoBase64?.trim(),
+      'lineas_superior': lineasSuperior,
+      'lineas_inferior': lineasInferior,
+      'incluir_precio_unitario': incluirPrecioUnitario,
+      'descripcion_completa': descripcionCompleta,
+      'imprimir_datos_cliente': imprimirDatosCliente,
+      'imprimir_ticket': imprimirTicket,
+      'fecha_actualizacion': now,
+    };
+
     if (_db.isCloudOnlyMode) {
       final existe = await _db.supabase.from('tbl_configuracion').select('id_configuracion').limit(1).maybeSingle();
       if (existe == null) {
-        await _db.supabase.from('tbl_configuracion').insert({
-          'nombre_negocio': nombreNegocio.trim(),
-          'direccion_negocio': direccionNegocio?.trim().isEmpty == true ? null : direccionNegocio?.trim(),
-          'telefono_negocio': telefonoNegocio?.trim().isEmpty == true ? null : telefonoNegocio?.trim(),
-          'mensaje_ticket': mensajeTicket?.trim().isEmpty == true ? null : mensajeTicket?.trim(),
-          'imprimir_ticket': imprimirTicket,
-          'fecha_registro': now,
-          'fecha_actualizacion': now,
-          'sincronizado': true,
-          'terminal_origen': _db.terminalId,
-        });
+        payload['fecha_registro'] = now;
+        payload['sincronizado'] = true;
+        payload['terminal_origen'] = _db.terminalId;
+        await _db.supabase.from('tbl_configuracion').insert(payload);
       } else {
         final id = existe['id_configuracion'];
-        await _db.supabase.from('tbl_configuracion').update({
-          'nombre_negocio': nombreNegocio.trim(),
-          'direccion_negocio': direccionNegocio?.trim().isEmpty == true ? null : direccionNegocio?.trim(),
-          'telefono_negocio': telefonoNegocio?.trim().isEmpty == true ? null : telefonoNegocio?.trim(),
-          'mensaje_ticket': mensajeTicket?.trim().isEmpty == true ? null : mensajeTicket?.trim(),
-          'imprimir_ticket': imprimirTicket,
-          'fecha_actualizacion': now,
-        }).eq('id_configuracion', id);
+        await _db.supabase.from('tbl_configuracion').update(payload).eq('id_configuracion', id);
       }
       return;
     }
@@ -455,15 +468,29 @@ class CatalogosRepository {
     if (existe.isEmpty) {
       await _db.query('''
         INSERT INTO tbl_configuracion
-        (nombre_negocio, direccion_negocio, telefono_negocio, mensaje_ticket, imprimir_ticket,
+        (nombre_negocio, direccion_negocio, telefono_negocio, rfc_negocio, encabezado_extra,
+         mensaje_ticket, pie_ticket_extra, logo_base64, lineas_superior, lineas_inferior,
+         incluir_precio_unitario, descripcion_completa, imprimir_datos_cliente, imprimir_ticket,
          fecha_registro, fecha_actualizacion, sincronizado, terminal_origen)
         VALUES
-        (@nombre, @dir, @tel, @msj, @imp, @now, @now, FALSE, @term)
+        (@nombre, @dir, @tel, @rfc, @encExtra,
+         @msj, @pieExtra, @logo, @linSup, @linInf,
+         @incPu, @descComp, @impCli, @imp,
+         @now, @now, FALSE, @term)
       ''', params: {
         'nombre': nombreNegocio.trim(),
         'dir': direccionNegocio?.trim().isEmpty == true ? null : direccionNegocio?.trim(),
         'tel': telefonoNegocio?.trim().isEmpty == true ? null : telefonoNegocio?.trim(),
+        'rfc': rfcNegocio?.trim().isEmpty == true ? null : rfcNegocio?.trim(),
+        'encExtra': encabezadoExtra?.trim().isEmpty == true ? null : encabezadoExtra?.trim(),
         'msj': mensajeTicket?.trim().isEmpty == true ? null : mensajeTicket?.trim(),
+        'pieExtra': pieTicketExtra?.trim().isEmpty == true ? null : pieTicketExtra?.trim(),
+        'logo': logoBase64?.trim().isEmpty == true ? null : logoBase64?.trim(),
+        'linSup': lineasSuperior,
+        'linInf': lineasInferior,
+        'incPu': incluirPrecioUnitario,
+        'descComp': descripcionCompleta,
+        'impCli': imprimirDatosCliente,
         'imp': imprimirTicket,
         'now': now,
         'term': _db.terminalId,
@@ -475,7 +502,16 @@ class CatalogosRepository {
           nombre_negocio = @nombre,
           direccion_negocio = @dir,
           telefono_negocio = @tel,
+          rfc_negocio = @rfc,
+          encabezado_extra = @encExtra,
           mensaje_ticket = @msj,
+          pie_ticket_extra = @pieExtra,
+          logo_base64 = @logo,
+          lineas_superior = @linSup,
+          lineas_inferior = @linInf,
+          incluir_precio_unitario = @incPu,
+          descripcion_completa = @descComp,
+          imprimir_datos_cliente = @impCli,
           imprimir_ticket = @imp,
           fecha_actualizacion = @now,
           sincronizado = FALSE,
@@ -485,7 +521,16 @@ class CatalogosRepository {
         'nombre': nombreNegocio.trim(),
         'dir': direccionNegocio?.trim().isEmpty == true ? null : direccionNegocio?.trim(),
         'tel': telefonoNegocio?.trim().isEmpty == true ? null : telefonoNegocio?.trim(),
+        'rfc': rfcNegocio?.trim().isEmpty == true ? null : rfcNegocio?.trim(),
+        'encExtra': encabezadoExtra?.trim().isEmpty == true ? null : encabezadoExtra?.trim(),
         'msj': mensajeTicket?.trim().isEmpty == true ? null : mensajeTicket?.trim(),
+        'pieExtra': pieTicketExtra?.trim().isEmpty == true ? null : pieTicketExtra?.trim(),
+        'logo': logoBase64?.trim().isEmpty == true ? null : logoBase64?.trim(),
+        'linSup': lineasSuperior,
+        'linInf': lineasInferior,
+        'incPu': incluirPrecioUnitario,
+        'descComp': descripcionCompleta,
+        'impCli': imprimirDatosCliente,
         'imp': imprimirTicket,
         'now': now,
         'term': _db.terminalId,
@@ -494,3 +539,6 @@ class CatalogosRepository {
     }
   }
 }
+
+/// Alias oficial para acceder a la configuración del negocio.
+typedef ConfiguracionRepository = CatalogosRepository;

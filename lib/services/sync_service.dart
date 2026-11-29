@@ -413,9 +413,11 @@ class SyncService {
         'sincronizado', 'terminal_origen',
       ]),
       _PullConfig('tbl_configuracion', 'id_configuracion', [
-        'nombre_negocio', 'direccion_negocio', 'telefono_negocio', 'mensaje_ticket',
-        'imprimir_ticket', 'fecha_registro', 'fecha_actualizacion',
-        'sincronizado', 'terminal_origen',
+        'nombre_negocio', 'direccion_negocio', 'telefono_negocio', 'rfc_negocio',
+        'encabezado_extra', 'mensaje_ticket', 'pie_ticket_extra', 'logo_base64',
+        'lineas_superior', 'lineas_inferior', 'incluir_precio_unitario',
+        'descripcion_completa', 'imprimir_datos_cliente', 'imprimir_ticket',
+        'fecha_registro', 'fecha_actualizacion', 'sincronizado', 'terminal_origen',
       ]),
       _PullConfig('tbl_productos', 'id_producto', [
         'codigo_barras', 'descripcion', 'id_departamento', 'tipo_venta',

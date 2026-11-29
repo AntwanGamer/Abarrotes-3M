@@ -4,16 +4,18 @@ import 'package:flutter/services.dart';
 import '../app_theme.dart';
 import '../controllers/ventas_controller.dart';
 import '../models/cliente_db.dart';
-import '../models/helpers.dart';
+import '../models/configuracion.dart';
 import '../models/producto.dart';
 import '../models/venta.dart';
 import '../models/venta_detalle.dart';
 import '../repositories/auth_repository.dart';
+import '../repositories/catalogos_repository.dart';
 import '../repositories/clientes_repository.dart';
 import '../repositories/cortes_caja_repository.dart';
 import '../repositories/productos_repository.dart';
 import '../repositories/ventas_repository.dart';
 import '../services/database_service.dart';
+import '../widgets/ticket_dialog.dart';
 
 export '../controllers/ventas_controller.dart' show ItemVenta, TicketVenta;
 
@@ -414,7 +416,7 @@ class _VentasViewState extends State<VentasView> {
       return;
     }
 
-    final exito = await showDialog<bool>(
+    final resCobro = await showDialog<dynamic>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => _DialogoCobroAvanzado(
@@ -425,13 +427,18 @@ class _VentasViewState extends State<VentasView> {
       ),
     );
 
-    if (exito == true && mounted) {
+    final bool exito = resCobro == true || (resCobro is Map && resCobro['exito'] == true);
+    if (exito && mounted) {
       _controller.limpiarTicketActual();
       if (_controller.tickets.length > 1) {
         _controller.cerrarTicket(_controller.ticketActivoIndex);
       }
       _mostrarMensaje('¡Venta registrada con éxito!');
       _codigoFocusNode.requestFocus();
+
+      if (resCobro is Map && resCobro['imprimir'] == true) {
+        _abrirReimprimirUltimoTicket();
+      }
     }
   }
 
@@ -2141,7 +2148,7 @@ class _DialogoAsignarClienteState extends State<_DialogoAsignarCliente> {
 }
 
 // =============================================================================
-// MODAL REIMPRIMIR ÚLTIMO TICKET
+// MODAL REIMPRIMIR ÚLTIMO TICKET (CONECTADO A tbl_configuracion)
 // =============================================================================
 class _DialogoReimprimirTicket extends StatefulWidget {
   const _DialogoReimprimirTicket();
@@ -2152,6 +2159,7 @@ class _DialogoReimprimirTicket extends StatefulWidget {
 
 class _DialogoReimprimirTicketState extends State<_DialogoReimprimirTicket> {
   Map<String, dynamic>? _datos;
+  ConfiguracionNegocio? _config;
   bool _cargando = true;
 
   @override
@@ -2163,7 +2171,8 @@ class _DialogoReimprimirTicketState extends State<_DialogoReimprimirTicket> {
   Future<void> _cargar() async {
     try {
       final res = await VentasRepository.instance.obtenerUltimaVentaCompletada();
-      if (mounted) setState(() { _datos = res; _cargando = false; });
+      final conf = await CatalogosRepository.instance.obtenerConfiguracion();
+      if (mounted) setState(() { _datos = res; _config = conf; _cargando = false; });
     } catch (_) {
       if (mounted) setState(() => _cargando = false);
     }
@@ -2187,68 +2196,35 @@ class _DialogoReimprimirTicketState extends State<_DialogoReimprimirTicket> {
 
     final venta = _datos!['venta'] as Venta;
     final detalles = _datos!['detalles'] as List<VentaDetalle>;
+    final pagos = (_datos!['pagos'] as List?)?.map((p) => Map<String, dynamic>.from(p as Map)).toList() ?? [];
 
-    return AlertDialog(
-      title: Row(
-        children: [
-          const Icon(Icons.print_outlined, color: AppColors.ventasIcon),
-          const SizedBox(width: 8),
-          Text('Ticket ${venta.folioTicket} (Reimpresión)'),
-        ],
-      ),
-      content: SizedBox(
-        width: 380,
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          color: const Color(0xFFF8FAFC),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(child: Text('ABARROTES 3M', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
-              const Center(child: Text('Reimpresión de Comprobante', style: TextStyle(fontSize: 12, color: Colors.grey))),
-              const Divider(height: 20),
-              Text('Folio: ${venta.folioTicket}'),
-              Text('Fecha: ${venta.fechaVenta}'),
-              Text('Cajero: ${_datos!['usuario_nombre']}'),
-              Text('Cliente: ${_datos!['cliente_nombre']}'),
-              const Divider(height: 20),
-              for (final d in detalles) ...[
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(child: Text('${d.cantidad} x ${d.descripcionProducto}', style: const TextStyle(fontSize: 12))),
-                    Text('\$${d.importe.toStringAsFixed(2)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                  ],
-                ),
-                const SizedBox(height: 4),
-              ],
-              const Divider(height: 20),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('TOTAL:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                  Text('\$${venta.total.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Color(0xFF1E3A8A))),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cerrar [ESC]')),
-        ElevatedButton.icon(
-          onPressed: () {
-            Navigator.pop(context);
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Ticket ${venta.folioTicket} enviado a la impresora.'), backgroundColor: Colors.green.shade700),
-            );
-          },
-          icon: const Icon(Icons.print),
-          label: const Text('Imprimir'),
-          style: ElevatedButton.styleFrom(backgroundColor: AppColors.ventasIcon, foregroundColor: Colors.white),
-        ),
-      ],
+    final lineas = detalles.map((d) => TicketLineaItem(
+      cantidad: d.cantidad,
+      descripcion: d.descripcionProducto,
+      precioUnitario: d.precioUnitario,
+      importe: d.importe,
+    )).toList();
+
+    final confActual = _config ?? ConfiguracionNegocio(
+      idConfiguracion: 1,
+      nombreNegocio: 'Abarrotes 3M',
+      fechaRegistro: DateTime.now(),
+      fechaActualizacion: DateTime.now(),
+      uuidSync: '',
+    );
+
+    return TicketDialog(
+      configuracion: confActual,
+      folio: venta.folioTicket,
+      fecha: venta.fechaVenta,
+      cajero: (_datos!['usuario_nombre'] ?? 'Cajero').toString(),
+      clienteNombre: (_datos!['cliente_nombre'] ?? 'Público General').toString(),
+      lineas: lineas,
+      total: venta.total,
+      subtotal: venta.subtotal,
+      iva: venta.iva,
+      pagos: pagos,
+      esReimpresion: true,
     );
   }
 }
@@ -2508,6 +2484,7 @@ class _DialogoCobroAvanzadoState extends State<_DialogoCobroAvanzado> {
   bool _imprimirDatosCliente = false;
   String? _errorMsg;
   String _notas = '';
+  ConfiguracionNegocio? _configuracion;
 
   // FocusNodes
   final _focusNode = FocusNode(); // captura global del diálogo
@@ -2543,6 +2520,7 @@ class _DialogoCobroAvanzadoState extends State<_DialogoCobroAvanzado> {
     _clienteSeleccionado = widget.clientePreseleccionado;
     _imprimirDatosCliente = widget.clientePreseleccionado != null;
     _cargarClientes();
+    _cargarConfiguracion();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _focusNode.requestFocus();
@@ -2551,6 +2529,20 @@ class _DialogoCobroAvanzadoState extends State<_DialogoCobroAvanzado> {
         _seleccionarTodoEfectivo();
       }
     });
+  }
+
+  Future<void> _cargarConfiguracion() async {
+    try {
+      final conf = await CatalogosRepository.instance.obtenerConfiguracion();
+      if (conf != null && mounted) {
+        setState(() {
+          _configuracion = conf;
+          if (conf.imprimirDatosCliente) {
+            _imprimirDatosCliente = true;
+          }
+        });
+      }
+    } catch (_) {}
   }
 
   @override
@@ -2722,7 +2714,8 @@ class _DialogoCobroAvanzadoState extends State<_DialogoCobroAvanzado> {
         esCredito: esCredito,
       );
 
-      if (mounted) Navigator.pop(context, true);
+      final bool debeImprimir = imprimir || (_configuracion?.imprimirTicket ?? true);
+      if (mounted) Navigator.pop(context, {'exito': true, 'imprimir': debeImprimir});
     } catch (e) {
       if (mounted) setState(() { _procesando = false; _errorMsg = 'Error: $e'; });
     }

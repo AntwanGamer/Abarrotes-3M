@@ -9,10 +9,14 @@ import '../app_theme.dart';
 import '../models/configuracion.dart';
 import '../models/helpers.dart';
 import '../models/usuario_db.dart';
+import '../models/venta.dart';
+import '../models/venta_detalle.dart';
 import '../repositories/catalogos_repository.dart';
+import '../repositories/ventas_repository.dart';
 import '../services/backup_service.dart';
 import '../services/database_service.dart';
 import '../services/sync_service.dart';
+import '../widgets/ticket_dialog.dart';
 import 'usuarios_view.dart';
 
 /// Módulo de Configuración y Ajustes (Estilo Panel Central con Iconos de Eleventa).
@@ -73,16 +77,29 @@ class _ConfiguracionViewState extends State<ConfiguracionView> {
           OutlinedButton.icon(
             onPressed: _seccionActiva == 'Hub' ? null : _volverAlHub,
             icon: const Icon(Icons.home_rounded, size: 18),
-            label: const Text('Mostrar todas las opciones', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+            label: const Text(
+              'Mostrar todas las opciones',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+            ),
             style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              foregroundColor: _seccionActiva == 'Hub' ? Colors.grey : const Color(0xFF334155),
-              side: BorderSide(color: _seccionActiva == 'Hub' ? const Color(0xFFE2E8F0) : const Color(0xFFCBD5E1)),
+              foregroundColor: _seccionActiva == 'Hub'
+                  ? Colors.grey
+                  : const Color(0xFF334155),
+              side: BorderSide(
+                color: _seccionActiva == 'Hub'
+                    ? const Color(0xFFE2E8F0)
+                    : const Color(0xFFCBD5E1),
+              ),
             ),
           ),
           const SizedBox(width: 16),
           if (_seccionActiva != 'Hub') ...[
-            const Icon(Icons.chevron_right_rounded, size: 20, color: Color(0xFF94A3B8)),
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: Color(0xFF94A3B8),
+            ),
             const SizedBox(width: 8),
             Text(
               _seccionActiva.toUpperCase(),
@@ -121,7 +138,8 @@ class _ConfiguracionViewState extends State<ConfiguracionView> {
           // Sección 1: GENERAL
           _buildBloqueSeccion(
             titulo: 'GENERAL',
-            descripcion: 'Configuraciones esenciales de usuarios, roles y sincronización.',
+            descripcion:
+                'Configuraciones esenciales de usuarios, roles y sincronización.',
             items: [
               _buildBotonHub(
                 titulo: 'Usuarios y Permisos',
@@ -146,15 +164,16 @@ class _ConfiguracionViewState extends State<ConfiguracionView> {
           // Sección 2: PERSONALIZACIÓN
           _buildBloqueSeccion(
             titulo: 'PERSONALIZACIÓN',
-            descripcion: 'Datos del comercio, membrete y diseño visual del ticket de venta.',
+            descripcion:
+                'Datos del comercio, membrete y diseño visual del ticket de venta.',
             items: [
               _buildBotonHub(
-                titulo: 'Ticket y Negocio',
+                titulo: 'Personalización del Ticket de Venta',
                 icono: Icons.receipt_long_rounded,
                 colorIcono: const Color(0xFFD97706),
                 permitido: _puedeConfiguracion,
                 motivoBloqueo: 'Requiere permiso: configuracion',
-                onTap: () => _irA('Ticket y Negocio'),
+                onTap: () => _irA('Personalización del Ticket de Venta'),
               ),
             ],
           ),
@@ -163,7 +182,8 @@ class _ConfiguracionViewState extends State<ConfiguracionView> {
           // Sección 3: DISPOSITIVOS
           _buildBloqueSeccion(
             titulo: 'DISPOSITIVOS',
-            descripcion: 'Periféricos de punto de venta: impresoras, lectores, cajón y básculas.',
+            descripcion:
+                'Periféricos de punto de venta: impresoras, lectores, cajón y básculas.',
             items: [
               _buildBotonHub(
                 titulo: 'Impresora de Tickets',
@@ -204,7 +224,8 @@ class _ConfiguracionViewState extends State<ConfiguracionView> {
           // Sección 4: MANTENIMIENTO Y RESPALDOS
           _buildBloqueSeccion(
             titulo: 'MANTENIMIENTO Y RESPALDOS',
-            descripcion: 'Copias de seguridad, rotación automática y restauración del sistema.',
+            descripcion:
+                'Copias de seguridad, rotación automática y restauración del sistema.',
             items: [
               _buildBotonHub(
                 titulo: 'Respaldo Automático',
@@ -265,17 +286,16 @@ class _ConfiguracionViewState extends State<ConfiguracionView> {
               Expanded(
                 child: Text(
                   descripcion,
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF64748B),
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 16),
-          Wrap(
-            spacing: 16,
-            runSpacing: 16,
-            children: items,
-          ),
+          Wrap(spacing: 16, runSpacing: 16, children: items),
         ],
       ),
     );
@@ -300,8 +320,8 @@ class _ConfiguracionViewState extends State<ConfiguracionView> {
             opacity: permitido ? 1.0 : 0.45,
             child: Container(
               width: 175,
-              height: 110,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+              height: 120,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
               decoration: BoxDecoration(
                 color: const Color(0xFFF8FAFC),
                 borderRadius: BorderRadius.circular(10),
@@ -318,17 +338,19 @@ class _ConfiguracionViewState extends State<ConfiguracionView> {
                     ),
                     child: Icon(icono, size: 28, color: colorIcono),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    titulo,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF334155),
+                  const SizedBox(height: 6),
+                  Flexible(
+                    child: Text(
+                      titulo,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF334155),
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
@@ -349,6 +371,7 @@ class _ConfiguracionViewState extends State<ConfiguracionView> {
       case 'Base de Datos y Sincronización':
         return const _SubPantallaSyncComparativa();
       case 'Ticket y Negocio':
+      case 'Personalización del Ticket de Venta':
         return const _SubPantallaTicketNegocio();
       case 'Impresora de Tickets':
         return const _SubPantallaImpresora();
@@ -375,10 +398,12 @@ class _SubPantallaSyncComparativa extends StatefulWidget {
   const _SubPantallaSyncComparativa();
 
   @override
-  State<_SubPantallaSyncComparativa> createState() => _SubPantallaSyncComparativaState();
+  State<_SubPantallaSyncComparativa> createState() =>
+      _SubPantallaSyncComparativaState();
 }
 
-class _SubPantallaSyncComparativaState extends State<_SubPantallaSyncComparativa> {
+class _SubPantallaSyncComparativaState
+    extends State<_SubPantallaSyncComparativa> {
   bool _cargando = true;
   bool _sincronizando = false;
 
@@ -412,7 +437,9 @@ class _SubPantallaSyncComparativaState extends State<_SubPantallaSyncComparativa
       // Conteo de registros no sincronizados
       int pendientes = 0;
       for (final t in BackupService.tablasOrdenadas) {
-        final r = await db.query('SELECT COUNT(*) as c FROM $t WHERE sincronizado = FALSE');
+        final r = await db.query(
+          'SELECT COUNT(*) as c FROM $t WHERE sincronizado = FALSE',
+        );
         if (r.isNotEmpty) {
           pendientes += parseIntSafe(r.first.toColumnMap()['c']);
         }
@@ -420,12 +447,15 @@ class _SubPantallaSyncComparativaState extends State<_SubPantallaSyncComparativa
       _pendientesSubir = pendientes;
 
       // Última venta local
-      final vRes = await db.query('SELECT folio_ticket, total, fecha_venta FROM tbl_ventas ORDER BY id_venta DESC LIMIT 1');
+      final vRes = await db.query(
+        'SELECT folio_ticket, total, fecha_venta FROM tbl_ventas ORDER BY id_venta DESC LIMIT 1',
+      );
       if (vRes.isNotEmpty) {
         final m = vRes.first.toColumnMap();
         final dt = parseDateTime(m['fecha_venta']);
         _localFechaVenta = dt;
-        _localUltimaVenta = 'Ticket #${m['folio_ticket']} • \$${parseDecimal(m['total']).toStringAsFixed(2)}\n${_formatFecha(dt)}';
+        _localUltimaVenta =
+            'Ticket #${m['folio_ticket']} • \$${parseDecimal(m['total']).toStringAsFixed(2)}\n${_formatFecha(dt)}';
       }
 
       // Último movimiento de inventario local
@@ -438,15 +468,19 @@ class _SubPantallaSyncComparativaState extends State<_SubPantallaSyncComparativa
       if (mRes.isNotEmpty) {
         final m = mRes.first.toColumnMap();
         final dt = parseDateTime(m['fecha_registro']);
-        _localUltimoMov = '${m['descripcion']}\n${m['tipo_movimiento']} • ${_formatFecha(dt)}';
+        _localUltimoMov =
+            '${m['descripcion']}\n${m['tipo_movimiento']} • ${_formatFecha(dt)}';
       }
 
       // Última actualización de productos local
-      final pRes = await db.query("SELECT MAX(fecha_actualizacion) as max_f, COUNT(*) as c FROM tbl_productos WHERE estatus::text = 'Activo'");
+      final pRes = await db.query(
+        "SELECT MAX(fecha_actualizacion) as max_f, COUNT(*) as c FROM tbl_productos WHERE estatus::text = 'Activo'",
+      );
       if (pRes.isNotEmpty) {
         final m = pRes.first.toColumnMap();
         final dt = m['max_f'] != null ? parseDateTime(m['max_f']) : null;
-        _localUltimoProd = '${m['c']} productos activos\n${dt != null ? _formatFecha(dt) : '-'}';
+        _localUltimoProd =
+            '${m['c']} productos activos\n${dt != null ? _formatFecha(dt) : '-'}';
       }
     } catch (_) {}
 
@@ -458,16 +492,25 @@ class _SubPantallaSyncComparativaState extends State<_SubPantallaSyncComparativa
         final sb = db.supabase;
 
         // Venta en Supabase
-        final vRes = await sb.from('tbl_ventas').select('folio_ticket, total, fecha_venta').order('id_venta', ascending: false).limit(1);
+        final vRes = await sb
+            .from('tbl_ventas')
+            .select('folio_ticket, total, fecha_venta')
+            .order('id_venta', ascending: false)
+            .limit(1);
         if (vRes is List && vRes.isNotEmpty) {
           final m = vRes.first;
           final dt = parseDateTime(m['fecha_venta']);
           _nubeFechaVenta = dt;
-          _nubeUltimaVenta = 'Ticket #${m['folio_ticket']} • \$${parseDecimal(m['total']).toStringAsFixed(2)}\n${_formatFecha(dt)}';
+          _nubeUltimaVenta =
+              'Ticket #${m['folio_ticket']} • \$${parseDecimal(m['total']).toStringAsFixed(2)}\n${_formatFecha(dt)}';
         }
 
         // Movimiento en Supabase
-        final mRes = await sb.from('tbl_movimientos_inventario').select('tipo_movimiento, fecha_registro').order('id_movimiento', ascending: false).limit(1);
+        final mRes = await sb
+            .from('tbl_movimientos_inventario')
+            .select('tipo_movimiento, fecha_registro')
+            .order('id_movimiento', ascending: false)
+            .limit(1);
         if (mRes is List && mRes.isNotEmpty) {
           final m = mRes.first;
           final dt = parseDateTime(m['fecha_registro']);
@@ -475,7 +518,10 @@ class _SubPantallaSyncComparativaState extends State<_SubPantallaSyncComparativa
         }
 
         // Productos en Supabase
-        final pRes = await sb.from('tbl_productos').select('fecha_actualizacion').eq('estatus', 'Activo');
+        final pRes = await sb
+            .from('tbl_productos')
+            .select('fecha_actualizacion')
+            .eq('estatus', 'Activo');
         if (pRes is List) {
           final count = pRes.length;
           _nubeUltimoProd = '$count productos en nube';
@@ -506,69 +552,191 @@ class _SubPantallaSyncComparativaState extends State<_SubPantallaSyncComparativa
 
   @override
   Widget build(BuildContext context) {
-    final bool localMasReciente = _localFechaVenta != null &&
-        (_nubeFechaVenta == null || _localFechaVenta!.isAfter(_nubeFechaVenta!));
+    final bool localMasReciente =
+        _localFechaVenta != null &&
+        (_nubeFechaVenta == null ||
+            _localFechaVenta!.isAfter(_nubeFechaVenta!));
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Icon(Icons.compare_arrows_rounded, color: Color(0xFF2563EB), size: 24),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Column(
+          // Encabezado responsivo
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final bool esEstrecho = constraints.maxWidth < 780;
+              if (esEstrecho) {
+                return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('ESTADO DE BASE DE DATOS Y SINCRONIZACIÓN',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF1E293B))),
-                    Text('Comparativa en vivo entre la base de datos local y la nube (Supabase).',
-                        style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.compare_arrows_rounded,
+                          color: Color(0xFF2563EB),
+                          size: 24,
+                        ),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'ESTADO DE BASE DE DATOS Y SINCRONIZACIÓN',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 15,
+                                  color: Color(0xFF1E293B),
+                                ),
+                              ),
+                              Text(
+                                'Comparativa en vivo entre la base de datos local y la nube (Supabase).',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: _cargando ? null : _cargarComparativa,
+                          icon: const Icon(Icons.refresh, size: 16),
+                          label: const Text('Actualizar comparativa'),
+                        ),
+                        ElevatedButton.icon(
+                          onPressed: _sincronizando ? null : _sincronizarAhora,
+                          icon: _sincronizando
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    color: Colors.white,
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.sync_rounded),
+                          label: Text(
+                            _sincronizando
+                                ? 'Sincronizando...'
+                                : 'Sincronizar ahora',
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF2563EB),
+                            foregroundColor: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
-                ),
-              ),
-              OutlinedButton.icon(
-                onPressed: _cargando ? null : _cargarComparativa,
-                icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('Actualizar comparativa'),
-              ),
-              const SizedBox(width: 12),
-              ElevatedButton.icon(
-                onPressed: _sincronizando ? null : _sincronizarAhora,
-                icon: _sincronizando
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                    : const Icon(Icons.sync_rounded),
-                label: Text(_sincronizando ? 'Sincronizando...' : 'Sincronizar ahora'),
-                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2563EB), foregroundColor: Colors.white),
-              ),
-            ],
+                );
+              }
+              return Row(
+                children: [
+                  const Icon(
+                    Icons.compare_arrows_rounded,
+                    color: Color(0xFF2563EB),
+                    size: 24,
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'ESTADO DE BASE DE DATOS Y SINCRONIZACIÓN',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: Color(0xFF1E293B),
+                          ),
+                        ),
+                        Text(
+                          'Comparativa en vivo entre la base de datos local y la nube (Supabase).',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _cargando ? null : _cargarComparativa,
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('Actualizar comparativa'),
+                  ),
+                  const SizedBox(width: 12),
+                  ElevatedButton.icon(
+                    onPressed: _sincronizando ? null : _sincronizarAhora,
+                    icon: _sincronizando
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              color: Colors.white,
+                              strokeWidth: 2,
+                            ),
+                          )
+                        : const Icon(Icons.sync_rounded),
+                    label: Text(
+                      _sincronizando ? 'Sincronizando...' : 'Sincronizar ahora',
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF2563EB),
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 16),
 
-          // Indicador de pendientes por subir
+          // Indicador de pendientes por subir (con Expanded para evitar overflow)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
-              color: _pendientesSubir > 0 ? const Color(0xFFFFFBEB) : const Color(0xFFF0FDF4),
+              color: _pendientesSubir > 0
+                  ? const Color(0xFFFFFBEB)
+                  : const Color(0xFFF0FDF4),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: _pendientesSubir > 0 ? const Color(0xFFFDE68A) : const Color(0xFFBBF7D0)),
+              border: Border.all(
+                color: _pendientesSubir > 0
+                    ? const Color(0xFFFDE68A)
+                    : const Color(0xFFBBF7D0),
+              ),
             ),
             child: Row(
               children: [
                 Icon(
-                  _pendientesSubir > 0 ? Icons.cloud_upload_outlined : Icons.check_circle_outline_rounded,
-                  color: _pendientesSubir > 0 ? const Color(0xFFD97706) : const Color(0xFF16A34A),
+                  _pendientesSubir > 0
+                      ? Icons.cloud_upload_outlined
+                      : Icons.check_circle_outline_rounded,
+                  color: _pendientesSubir > 0
+                      ? const Color(0xFFD97706)
+                      : const Color(0xFF16A34A),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  _pendientesSubir > 0
-                      ? 'Hay $_pendientesSubir registros locales pendientes de subir a la nube.'
-                      : 'Todos los registros locales están sincronizados con la nube.',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: _pendientesSubir > 0 ? const Color(0xFFB45309) : const Color(0xFF15803D),
+                Expanded(
+                  child: Text(
+                    _pendientesSubir > 0
+                        ? 'Hay $_pendientesSubir registros locales pendientes de subir a la nube.'
+                        : 'Todos los registros locales están sincronizados con la nube.',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: _pendientesSubir > 0
+                          ? const Color(0xFFB45309)
+                          : const Color(0xFF15803D),
+                    ),
                   ),
                 ),
               ],
@@ -576,41 +744,94 @@ class _SubPantallaSyncComparativaState extends State<_SubPantallaSyncComparativa
           ),
           const SizedBox(height: 20),
 
-          // Tarjetas comparativas Lado a Lado
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Tarjeta 1: Local
-              Expanded(
-                child: _buildTarjetaComparativa(
-                  titulo: 'PostgreSQL Local (Esta Terminal)',
-                  subtitulo: 'Operación rápida Offline-First',
-                  icono: Icons.storage_rounded,
-                  color: const Color(0xFF0F766E),
-                  esActiva: true,
-                  esMasReciente: localMasReciente,
-                  ultimaVenta: _localUltimaVenta,
-                  ultimoMov: _localUltimoMov,
-                  ultimoProd: _localUltimoProd,
-                ),
-              ),
-              const SizedBox(width: 20),
-
-              // Tarjeta 2: Supabase (Nube)
-              Expanded(
-                child: _buildTarjetaComparativa(
-                  titulo: 'Supabase (Nube Central)',
-                  subtitulo: _nubeConectada ? 'Conexión activa con el servidor' : 'Sin conexión o sin internet',
-                  icono: Icons.cloud_done_rounded,
-                  color: _nubeConectada ? const Color(0xFF2563EB) : const Color(0xFF94A3B8),
-                  esActiva: _nubeConectada,
-                  esMasReciente: !localMasReciente && _nubeFechaVenta != null,
-                  ultimaVenta: _nubeConectada ? _nubeUltimaVenta : 'Sin conexión',
-                  ultimoMov: _nubeConectada ? _nubeUltimoMov : 'Sin conexión',
-                  ultimoProd: _nubeConectada ? _nubeUltimoProd : 'Sin conexión',
-                ),
-              ),
-            ],
+          // Tarjetas comparativas (responsivas: lado a lado o apiladas si es estrecho)
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final bool apilar = constraints.maxWidth < 700;
+              if (apilar) {
+                return Column(
+                  children: [
+                    _buildTarjetaComparativa(
+                      titulo: 'PostgreSQL Local (Esta Terminal)',
+                      subtitulo: 'Operación rápida Offline-First',
+                      icono: Icons.storage_rounded,
+                      color: const Color(0xFF0F766E),
+                      esActiva: true,
+                      esMasReciente: localMasReciente,
+                      ultimaVenta: _localUltimaVenta,
+                      ultimoMov: _localUltimoMov,
+                      ultimoProd: _localUltimoProd,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildTarjetaComparativa(
+                      titulo: 'Supabase (Nube Central)',
+                      subtitulo: _nubeConectada
+                          ? 'Conexión activa con el servidor'
+                          : 'Sin conexión o sin internet',
+                      icono: Icons.cloud_done_rounded,
+                      color: _nubeConectada
+                          ? const Color(0xFF2563EB)
+                          : const Color(0xFF94A3B8),
+                      esActiva: _nubeConectada,
+                      esMasReciente:
+                          !localMasReciente && _nubeFechaVenta != null,
+                      ultimaVenta: _nubeConectada
+                          ? _nubeUltimaVenta
+                          : 'Sin conexión',
+                      ultimoMov: _nubeConectada
+                          ? _nubeUltimoMov
+                          : 'Sin conexión',
+                      ultimoProd: _nubeConectada
+                          ? _nubeUltimoProd
+                          : 'Sin conexión',
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: _buildTarjetaComparativa(
+                      titulo: 'PostgreSQL Local (Esta Terminal)',
+                      subtitulo: 'Operación rápida Offline-First',
+                      icono: Icons.storage_rounded,
+                      color: const Color(0xFF0F766E),
+                      esActiva: true,
+                      esMasReciente: localMasReciente,
+                      ultimaVenta: _localUltimaVenta,
+                      ultimoMov: _localUltimoMov,
+                      ultimoProd: _localUltimoProd,
+                    ),
+                  ),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    child: _buildTarjetaComparativa(
+                      titulo: 'Supabase (Nube Central)',
+                      subtitulo: _nubeConectada
+                          ? 'Conexión activa con el servidor'
+                          : 'Sin conexión o sin internet',
+                      icono: Icons.cloud_done_rounded,
+                      color: _nubeConectada
+                          ? const Color(0xFF2563EB)
+                          : const Color(0xFF94A3B8),
+                      esActiva: _nubeConectada,
+                      esMasReciente:
+                          !localMasReciente && _nubeFechaVenta != null,
+                      ultimaVenta: _nubeConectada
+                          ? _nubeUltimaVenta
+                          : 'Sin conexión',
+                      ultimoMov: _nubeConectada
+                          ? _nubeUltimoMov
+                          : 'Sin conexión',
+                      ultimoProd: _nubeConectada
+                          ? _nubeUltimoProd
+                          : 'Sin conexión',
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -644,20 +865,42 @@ class _SubPantallaSyncComparativaState extends State<_SubPantallaSyncComparativa
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(titulo, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                      Text(subtitulo, style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+                      Text(
+                        titulo,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                        ),
+                      ),
+                      Text(
+                        subtitulo,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
                     ],
                   ),
                 ),
                 if (esMasReciente)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.green.shade50,
                       borderRadius: BorderRadius.circular(4),
                       border: Border.all(color: Colors.green.shade300),
                     ),
-                    child: Text('Más reciente', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.green.shade800)),
+                    child: Text(
+                      'Más reciente',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.green.shade800,
+                      ),
+                    ),
                   ),
               ],
             ),
@@ -678,30 +921,61 @@ class _SubPantallaSyncComparativaState extends State<_SubPantallaSyncComparativa
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFF64748B), fontWeight: FontWeight.w600)),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11,
+            color: Color(0xFF64748B),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
         const SizedBox(height: 2),
-        Text(valor, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
+        Text(
+          valor,
+          style: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF1E293B),
+          ),
+        ),
       ],
     );
   }
 }
 
 // =============================================================================
-// SUB-PESTAÑA 2.1: TICKET Y NEGOCIO (CONECTADO A tbl_configuracion Y PREVIEW EN VIVO)
+// =============================================================================
+// SUB-PESTAÑA 2.1: PERSONALIZACIÓN DEL TICKET DE VENTA (EDITOR VISUAL ELEVENTA)
 // =============================================================================
 class _SubPantallaTicketNegocio extends StatefulWidget {
   const _SubPantallaTicketNegocio();
 
   @override
-  State<_SubPantallaTicketNegocio> createState() => _SubPantallaTicketNegocioState();
+  State<_SubPantallaTicketNegocio> createState() =>
+      _SubPantallaTicketNegocioState();
 }
 
 class _SubPantallaTicketNegocioState extends State<_SubPantallaTicketNegocio> {
   final _nombreCtrl = TextEditingController(text: 'Abarrotes 3M');
-  final _dirCtrl = TextEditingController();
-  final _telCtrl = TextEditingController();
+  final _dirCtrl = TextEditingController(
+    text: 'Calle Principal #123, Col. Centro',
+  );
+  final _telCtrl = TextEditingController(text: '(638) 123 4567');
+  final _rfcCtrl = TextEditingController(text: 'RFC0031282AB1');
+  final _encExtraCtrl = TextEditingController();
   final _mensajeCtrl = TextEditingController(text: '¡Gracias por su compra!');
+  final _pieExtraCtrl = TextEditingController(
+    text: 'Vuelva pronto • Horario: 7:00 a 22:00',
+  );
+
+  String? _logoBase64;
+  int _lineasSuperior = 2;
+  int _lineasInferior = 5;
+  bool _incluirPrecioUnitario = true;
+  bool _descripcionCompleta = false;
+  bool _imprimirDatosCliente = false;
   bool _imprimirTicket = true;
+
   bool _cargando = true;
   bool _guardando = false;
 
@@ -719,7 +993,16 @@ class _SubPantallaTicketNegocioState extends State<_SubPantallaTicketNegocio> {
           _nombreCtrl.text = conf.nombreNegocio;
           _dirCtrl.text = conf.direccionNegocio ?? '';
           _telCtrl.text = conf.telefonoNegocio ?? '';
+          _rfcCtrl.text = conf.rfcNegocio ?? '';
+          _encExtraCtrl.text = conf.encabezadoExtra ?? '';
           _mensajeCtrl.text = conf.mensajeTicket ?? '¡Gracias por su compra!';
+          _pieExtraCtrl.text = conf.pieTicketExtra ?? '';
+          _logoBase64 = conf.logoBase64;
+          _lineasSuperior = conf.lineasSuperior.clamp(0, 15);
+          _lineasInferior = conf.lineasInferior.clamp(0, 15);
+          _incluirPrecioUnitario = conf.incluirPrecioUnitario;
+          _descripcionCompleta = conf.descripcionCompleta;
+          _imprimirDatosCliente = conf.imprimirDatosCliente;
           _imprimirTicket = conf.imprimirTicket;
         });
       }
@@ -730,7 +1013,9 @@ class _SubPantallaTicketNegocioState extends State<_SubPantallaTicketNegocio> {
   Future<void> _guardar() async {
     final nombre = _nombreCtrl.text.trim();
     if (nombre.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('El nombre del negocio es obligatorio.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('El nombre del negocio es obligatorio.')),
+      );
       return;
     }
 
@@ -740,21 +1025,361 @@ class _SubPantallaTicketNegocioState extends State<_SubPantallaTicketNegocio> {
         nombreNegocio: nombre,
         direccionNegocio: _dirCtrl.text.trim(),
         telefonoNegocio: _telCtrl.text.trim(),
+        rfcNegocio: _rfcCtrl.text.trim(),
+        encabezadoExtra: _encExtraCtrl.text.trim(),
         mensajeTicket: _mensajeCtrl.text.trim(),
+        pieTicketExtra: _pieExtraCtrl.text.trim(),
+        logoBase64: _logoBase64,
+        lineasSuperior: _lineasSuperior,
+        lineasInferior: _lineasInferior,
+        incluirPrecioUnitario: _incluirPrecioUnitario,
+        descripcionCompleta: _descripcionCompleta,
+        imprimirDatosCliente: _imprimirDatosCliente,
         imprimirTicket: _imprimirTicket,
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: const Text('Configuración del negocio guardada exitosamente.'), backgroundColor: Colors.green.shade700),
+          SnackBar(
+            content: const Text(
+              'Configuración del ticket guardada exitosamente.',
+            ),
+            backgroundColor: Colors.green.shade700,
+            behavior: SnackBarBehavior.floating,
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error al guardar: $e'), backgroundColor: AppColors.error));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error al guardar configuración: $e'),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _guardando = false);
     }
+  }
+
+  Future<void> _seleccionarLogotipo() async {
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['png', 'jpg', 'jpeg'],
+      );
+      if (files.isNotEmpty) {
+        final f = files.first;
+        final bytes = await f.readAsBytes();
+        setState(() {
+          _logoBase64 = base64Encode(bytes);
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('No se pudo cargar la imagen: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+
+  void _quitarLogotipo() {
+    setState(() => _logoBase64 = null);
+  }
+
+  void _mostrarDialogoLineasAdicionales() {
+    final ctrl = TextEditingController(text: _pieExtraCtrl.text);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: const Row(
+          children: [
+            Icon(Icons.notes_rounded, color: Color(0xFFD97706)),
+            SizedBox(width: 8),
+            Text('Líneas Adicionales del Ticket'),
+          ],
+        ),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Ingresa notas adicionales, políticas de devolución, garantía o redes sociales:',
+                style: TextStyle(fontSize: 12.5, color: Color(0xFF475569)),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  hintText:
+                      'Ej. No se aceptan devoluciones en productos abiertos...\nHorario de atención: 8:00 AM a 10:00 PM',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              setState(() => _pieExtraCtrl.text = ctrl.text.trim());
+              Navigator.pop(ctx);
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFD97706),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Aceptar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _probarImpresionUltimoTicket() async {
+    try {
+      final res = await VentasRepository.instance
+          .obtenerUltimaVentaCompletada();
+
+      final confActual = ConfiguracionNegocio(
+        idConfiguracion: 1,
+        nombreNegocio: _nombreCtrl.text.trim().isEmpty
+            ? 'Abarrotes 3M'
+            : _nombreCtrl.text.trim(),
+        direccionNegocio: _dirCtrl.text.trim().isEmpty
+            ? null
+            : _dirCtrl.text.trim(),
+        telefonoNegocio: _telCtrl.text.trim().isEmpty
+            ? null
+            : _telCtrl.text.trim(),
+        rfcNegocio: _rfcCtrl.text.trim().isEmpty ? null : _rfcCtrl.text.trim(),
+        encabezadoExtra: _encExtraCtrl.text.trim().isEmpty
+            ? null
+            : _encExtraCtrl.text.trim(),
+        mensajeTicket: _mensajeCtrl.text.trim().isEmpty
+            ? null
+            : _mensajeCtrl.text.trim(),
+        pieTicketExtra: _pieExtraCtrl.text.trim().isEmpty
+            ? null
+            : _pieExtraCtrl.text.trim(),
+        logoBase64: _logoBase64,
+        lineasSuperior: _lineasSuperior,
+        lineasInferior: _lineasInferior,
+        incluirPrecioUnitario: _incluirPrecioUnitario,
+        descripcionCompleta: _descripcionCompleta,
+        imprimirDatosCliente: _imprimirDatosCliente,
+        imprimirTicket: _imprimirTicket,
+        fechaRegistro: DateTime.now(),
+        fechaActualizacion: DateTime.now(),
+        uuidSync: '',
+      );
+
+      if (res == null) {
+        if (mounted) {
+          showDialog(
+            context: context,
+            builder: (_) => TicketDialog(
+              configuracion: confActual,
+              folio: 'DEMO-001',
+              fecha: DateTime.now(),
+              cajero: 'Administrador',
+              clienteNombre: _imprimirDatosCliente ? 'Juan Pérez' : null,
+              clienteTelefono: _imprimirDatosCliente ? '(638) 555-1234' : null,
+              lineas: const [
+                TicketLineaItem(
+                  cantidad: 2,
+                  descripcion: 'Refresco Coca-Cola 600ml',
+                  precioUnitario: 18.0,
+                  importe: 36.0,
+                ),
+                TicketLineaItem(
+                  cantidad: 1.5,
+                  descripcion:
+                      'Huevo Blanco Seleccionado a Granel de Primera Calidad',
+                  precioUnitario: 48.0,
+                  importe: 72.0,
+                ),
+                TicketLineaItem(
+                  cantidad: 1,
+                  descripcion: 'Galletas Marías 170g',
+                  precioUnitario: 16.5,
+                  importe: 16.5,
+                ),
+              ],
+              total: 124.50,
+              subtotal: 124.50,
+              pagos: const [
+                {
+                  'nombre_forma_pago': 'Efectivo',
+                  'monto': 200.0,
+                  'cambio': 75.50,
+                },
+              ],
+            ),
+          );
+        }
+        return;
+      }
+
+      final venta = res['venta'] as Venta;
+      final detalles = res['detalles'] as List<VentaDetalle>;
+      final pagos =
+          (res['pagos'] as List?)
+              ?.map((p) => Map<String, dynamic>.from(p as Map))
+              .toList() ??
+          [];
+
+      final lineas = detalles
+          .map(
+            (d) => TicketLineaItem(
+              cantidad: d.cantidad,
+              descripcion: d.descripcionProducto,
+              precioUnitario: d.precioUnitario,
+              importe: d.importe,
+            ),
+          )
+          .toList();
+
+      if (mounted) {
+        showDialog(
+          context: context,
+          builder: (_) => TicketDialog(
+            configuracion: confActual,
+            folio: venta.folioTicket,
+            fecha: venta.fechaVenta,
+            cajero: (res['usuario_nombre'] ?? 'Cajero').toString(),
+            clienteNombre: (res['cliente_nombre'] ?? 'Público General')
+                .toString(),
+            lineas: lineas,
+            total: venta.total,
+            subtotal: venta.subtotal,
+            iva: venta.iva,
+            pagos: pagos,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error al preparar último ticket: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+
+  Widget _buildPaperFeedSelector({
+    required String label,
+    required int value,
+    required ValueChanged<int> onChanged,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.swap_vert_rounded,
+            size: 16,
+            color: Color(0xFF64748B),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            '$label: ',
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF475569),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.remove_circle_outline_rounded, size: 16),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+            color: const Color(0xFF64748B),
+            onPressed: value > 0 ? () => onChanged(value - 1) : null,
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              '$value',
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF1E293B),
+              ),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.add_circle_outline_rounded, size: 16),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+            color: const Color(0xFF64748B),
+            onPressed: value < 15 ? () => onChanged(value + 1) : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInlineInput({
+    required TextEditingController controller,
+    String? hint,
+    bool isTitle = false,
+    bool isBold = false,
+    TextAlign align = TextAlign.center,
+  }) {
+    return TextFormField(
+      controller: controller,
+      textAlign: align,
+      onChanged: (_) => setState(() {}),
+      style: TextStyle(
+        fontFamily: 'monospace',
+        fontSize: isTitle ? 15 : 11,
+        fontWeight: isTitle || isBold ? FontWeight.bold : FontWeight.w500,
+        color: const Color(0xFF1E293B),
+      ),
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: hint,
+        hintStyle: const TextStyle(
+          fontFamily: 'monospace',
+          fontSize: 10.5,
+          color: Color(0xFF94A3B8),
+        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        enabledBorder: const UnderlineInputBorder(
+          borderSide: BorderSide(color: Colors.transparent),
+        ),
+        focusedBorder: const UnderlineInputBorder(
+          borderSide: BorderSide(color: Color(0xFFD97706), width: 1.5),
+        ),
+        hoverColor: const Color(0xFFF1F5F9),
+      ),
+    );
   }
 
   @override
@@ -762,7 +1387,10 @@ class _SubPantallaTicketNegocioState extends State<_SubPantallaTicketNegocio> {
     _nombreCtrl.dispose();
     _dirCtrl.dispose();
     _telCtrl.dispose();
+    _rfcCtrl.dispose();
+    _encExtraCtrl.dispose();
     _mensajeCtrl.dispose();
+    _pieExtraCtrl.dispose();
     super.dispose();
   }
 
@@ -775,184 +1403,882 @@ class _SubPantallaTicketNegocioState extends State<_SubPantallaTicketNegocio> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Columna Izquierda: Formulario
+          // ===================================================================
+          // COLUMNA IZQUIERDA: LIENZO INTERACTIVO DEL TICKET (ESTILO PAPEL TÉRMICO)
+          // ===================================================================
+          Expanded(
+            flex: 3,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                // 1. Selector Superior de Avance de Papel
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _buildPaperFeedSelector(
+                      label: '↕ Avance de papel superior',
+                      value: _lineasSuperior,
+                      onChanged: (v) => setState(() => _lineasSuperior = v),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+
+                // Lienzo de Papel Térmico
+                Container(
+                  width: 380,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: const Color(0xFFCBD5E1),
+                      width: 1.2,
+                    ),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black12,
+                        blurRadius: 8,
+                        offset: Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Renglones en blanco superiores
+                      for (int i = 0; i < _lineasSuperior; i++)
+                        const Text(
+                          ' ',
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 7,
+                          ),
+                        ),
+
+                      // 2. Área de Logotipo
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: _logoBase64 != null
+                                ? const Color(0xFFCBD5E1)
+                                : const Color(0xFF94A3B8),
+                            style: BorderStyle.solid,
+                          ),
+                        ),
+                        child: Column(
+                          children: [
+                            if (_logoBase64 != null &&
+                                _logoBase64!.isNotEmpty) ...[
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(4),
+                                child: Image.memory(
+                                  base64Decode(_logoBase64!),
+                                  height: 60,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, __, ___) => const Icon(
+                                    Icons.broken_image,
+                                    size: 36,
+                                    color: Colors.grey,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                            ] else ...[
+                              const Icon(
+                                Icons.image_outlined,
+                                size: 32,
+                                color: Color(0xFF94A3B8),
+                              ),
+                              const SizedBox(height: 2),
+                              const Text(
+                                'Sin logotipo asignado',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: Color(0xFF94A3B8),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                            ],
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                OutlinedButton.icon(
+                                  onPressed: _seleccionarLogotipo,
+                                  icon: const Icon(
+                                    Icons.file_upload_outlined,
+                                    size: 14,
+                                  ),
+                                  label: Text(
+                                    _logoBase64 == null
+                                        ? 'Agregar logotipo...'
+                                        : 'Cambiar...',
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                ),
+                                if (_logoBase64 != null) ...[
+                                  const SizedBox(width: 8),
+                                  TextButton.icon(
+                                    onPressed: _quitarLogotipo,
+                                    icon: const Icon(
+                                      Icons.delete_outline,
+                                      size: 14,
+                                      color: AppColors.error,
+                                    ),
+                                    label: const Text(
+                                      'Quitar',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: AppColors.error,
+                                      ),
+                                    ),
+                                    style: TextButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 6,
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+
+                      // 3. Bloque de Encabezado Editable
+                      _buildInlineInput(
+                        controller: _nombreCtrl,
+                        isTitle: true,
+                        hint: 'NOMBRE DEL NEGOCIO',
+                      ),
+                      _buildInlineInput(
+                        controller: _dirCtrl,
+                        hint: 'Dirección o Sucursal',
+                      ),
+                      _buildInlineInput(
+                        controller: _telCtrl,
+                        hint: 'Teléfono de contacto',
+                      ),
+                      _buildInlineInput(
+                        controller: _rfcCtrl,
+                        hint: 'RFC / Dato Fiscal',
+                      ),
+                      _buildInlineInput(
+                        controller: _encExtraCtrl,
+                        hint: 'Línea extra de encabezado (opcional)',
+                      ),
+
+                      const SizedBox(height: 4),
+                      const Text(
+                        '================================',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+
+                      // 4. Vista Previa Dinámica del Cuerpo
+                      const Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Ticket: #1042',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            '28/11/2026 18:30',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Cajero: Administrador',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_imprimirDatosCliente) ...[
+                        const SizedBox(height: 2),
+                        const Text(
+                          'Cliente: Juan Pérez (Tel: 638-123-4567)',
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF2563EB),
+                          ),
+                        ),
+                      ],
+                      const Text(
+                        '--------------------------------',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          color: Color(0xFF94A3B8),
+                        ),
+                      ),
+
+                      // Cabecera de columnas
+                      Row(
+                        children: [
+                          const SizedBox(
+                            width: 44,
+                            child: Text(
+                              'Cant.',
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          const Expanded(
+                            child: Text(
+                              'Descripción',
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          if (_incluirPrecioUnitario)
+                            const SizedBox(
+                              width: 58,
+                              child: Text(
+                                'P. Unit',
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          const SizedBox(
+                            width: 60,
+                            child: Text(
+                              'Importe',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Text(
+                        '--------------------------------',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          color: Color(0xFF94A3B8),
+                        ),
+                      ),
+
+                      // Artículos de demostración
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(
+                            width: 44,
+                            child: Text(
+                              '2.00',
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                          const Expanded(
+                            child: Text(
+                              'Refresco Coca-Cola 600ml',
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                          if (_incluirPrecioUnitario)
+                            const SizedBox(
+                              width: 58,
+                              child: Text(
+                                '\$18.00',
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 10.5,
+                                  color: Color(0xFF475569),
+                                ),
+                              ),
+                            ),
+                          const SizedBox(
+                            width: 60,
+                            child: Text(
+                              '\$36.00',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(
+                            width: 44,
+                            child: Text(
+                              '1.50',
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              'Huevo Blanco Seleccionado a Granel de Primera Calidad',
+                              maxLines: _descripcionCompleta ? null : 1,
+                              overflow: _descripcionCompleta
+                                  ? null
+                                  : TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                          if (_incluirPrecioUnitario)
+                            const SizedBox(
+                              width: 58,
+                              child: Text(
+                                '\$48.00',
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 10.5,
+                                  color: Color(0xFF475569),
+                                ),
+                              ),
+                            ),
+                          const SizedBox(
+                            width: 60,
+                            child: Text(
+                              '\$72.00',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(
+                            width: 44,
+                            child: Text(
+                              '1.00',
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                          const Expanded(
+                            child: Text(
+                              'Galletas Marías 170g',
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                          if (_incluirPrecioUnitario)
+                            const SizedBox(
+                              width: 58,
+                              child: Text(
+                                '\$16.50',
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 10.5,
+                                  color: Color(0xFF475569),
+                                ),
+                              ),
+                            ),
+                          const SizedBox(
+                            width: 60,
+                            child: Text(
+                              '\$16.50',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+
+                      const Text(
+                        '================================',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+
+                      const Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'No. de Artículos: 4.5',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                            ),
+                          ),
+                          Text(
+                            'Subtotal: \$124.50',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      const Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'TOTAL:',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            '\$124.50',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Pago Efectivo:',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                            ),
+                          ),
+                          Text(
+                            '\$200.00',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Su Cambio:',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            '\$75.50',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+
+                      const SizedBox(height: 6),
+                      const Text(
+                        '--------------------------------',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          color: Color(0xFF94A3B8),
+                        ),
+                      ),
+
+                      // 5. Bloque de Pie de Ticket Editable
+                      _buildInlineInput(
+                        controller: _mensajeCtrl,
+                        hint: 'Mensaje de agradecimiento',
+                        isBold: true,
+                      ),
+                      _buildInlineInput(
+                        controller: _pieExtraCtrl,
+                        hint: 'Línea de pie adicional (redes / horario)',
+                      ),
+                      const SizedBox(height: 4),
+                      Center(
+                        child: TextButton.icon(
+                          onPressed: _mostrarDialogoLineasAdicionales,
+                          icon: const Icon(Icons.more_horiz_rounded, size: 14),
+                          label: const Text(
+                            'Líneas adicionales ...',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                          style: TextButton.styleFrom(
+                            foregroundColor: const Color(0xFFD97706),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ),
+                      ),
+
+                      // Renglones en blanco inferiores
+                      for (int i = 0; i < _lineasInferior; i++)
+                        const Text(
+                          ' ',
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 7,
+                          ),
+                        ),
+
+                      // Corte visual de papel
+                      const SizedBox(height: 4),
+                      const Center(
+                        child: Text(
+                          '- - - - - - [ CORTE DE PAPEL ] - - - - - -',
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 9,
+                            color: Color(0xFF94A3B8),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+
+                // 6. Selector Inferior de Avance de Papel
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _buildPaperFeedSelector(
+                      label: '↕ Avance de papel inferior',
+                      value: _lineasInferior,
+                      onChanged: (v) => setState(() => _lineasInferior = v),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 28),
+
+          // ===================================================================
+          // COLUMNA DERECHA: OPCIONES DE IMPRESIÓN Y ACCIONES
+          // ===================================================================
           Expanded(
             flex: 3,
             child: Card(
               elevation: 2,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
               child: Padding(
-                padding: const EdgeInsets.all(24),
+                padding: const EdgeInsets.all(22),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('DATOS DEL NEGOCIO Y TICKET',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFFD97706))),
-                    const SizedBox(height: 6),
-                    const Text('Edita el encabezado y pie que se imprimirán en tus tickets de venta.'),
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.tune_rounded,
+                          color: Color(0xFFD97706),
+                          size: 20,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'OPCIONES DE IMPRESIÓN Y FORMATO',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                            color: Color(0xFF1E293B),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Personaliza qué columnas y datos se incluyen en cada ticket impreso.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
                     const Divider(height: 24),
 
-                    TextField(
-                      controller: _nombreCtrl,
-                      decoration: const InputDecoration(labelText: 'Nombre del negocio *', border: OutlineInputBorder()),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    const SizedBox(height: 14),
-
-                    TextField(
-                      controller: _dirCtrl,
-                      decoration: const InputDecoration(labelText: 'Dirección o Sucursal', border: OutlineInputBorder()),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    const SizedBox(height: 14),
-
-                    TextField(
-                      controller: _telCtrl,
-                      decoration: const InputDecoration(labelText: 'Teléfono de contacto', border: OutlineInputBorder()),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    const SizedBox(height: 14),
-
-                    TextField(
-                      controller: _mensajeCtrl,
-                      maxLines: 2,
-                      decoration: const InputDecoration(labelText: 'Mensaje al pie del ticket', border: OutlineInputBorder()),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    const SizedBox(height: 14),
-
-                    SwitchListTile(
+                    // Checkbox 1: Incluir Precio Unitario
+                    CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Imprimir ticket automáticamente al finalizar cobro'),
-                      subtitle: const Text('Si se desactiva, preguntará en cada venta si desea imprimir.'),
-                      value: _imprimirTicket,
-                      onChanged: (v) => setState(() => _imprimirTicket = v),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: const Text(
+                        'Incluir Precio Unitario en la impresión del ticket.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF1E293B),
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Muestra la columna P. Unit al lado de cada producto.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+                      value: _incluirPrecioUnitario,
+                      onChanged: (v) =>
+                          setState(() => _incluirPrecioUnitario = v ?? true),
                     ),
+                    const SizedBox(height: 6),
+
+                    // Checkbox 2: Imprimir descripción completa
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: const Text(
+                        'Imprimir descripción completa (Usar varios renglones).',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF1E293B),
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Si el nombre es largo, hace salto de línea en lugar de recortar.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+                      value: _descripcionCompleta,
+                      onChanged: (v) =>
+                          setState(() => _descripcionCompleta = v ?? false),
+                    ),
+                    const SizedBox(height: 6),
+
+                    // Checkbox 3: Imprimir ticket automáticamente
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: const Text(
+                        'Imprimir ticket automáticamente al finalizar cobro.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF1E293B),
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Si está desactivado, el cajero puede elegir si imprime o no.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+                      value: _imprimirTicket,
+                      onChanged: (v) =>
+                          setState(() => _imprimirTicket = v ?? true),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Sección: Impresión de datos de cliente
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(
+                                Icons.person_pin_rounded,
+                                size: 16,
+                                color: Color(0xFF3B82F6),
+                              ),
+                              SizedBox(width: 6),
+                              Text(
+                                'Impresión de datos de cliente',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF334155),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: const Text(
+                              'Imprimir en todos los tickets los datos del cliente',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                                color: Color(0xFF1E293B),
+                              ),
+                            ),
+                            subtitle: const Text(
+                              'Incluye el nombre y teléfono del cliente vinculado a la venta.',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
+                            value: _imprimirDatosCliente,
+                            onChanged: (v) => setState(
+                              () => _imprimirDatosCliente = v ?? false,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 24),
+                    const Divider(height: 1),
                     const SizedBox(height: 20),
 
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: ElevatedButton.icon(
-                        onPressed: _guardando ? null : _guardar,
-                        icon: _guardando
-                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                            : const Icon(Icons.save),
-                        label: const Text('Guardar cambios'),
-                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFD97706), foregroundColor: Colors.white),
+                    // Botón Probar impresión con último ticket
+                    OutlinedButton.icon(
+                      onPressed: _probarImpresionUltimoTicket,
+                      icon: const Icon(Icons.print_outlined, size: 18),
+                      label: const Text(
+                        'Probar impresión con último ticket ...',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF1E293B),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        minimumSize: const Size(double.infinity, 44),
+                        side: const BorderSide(
+                          color: Color(0xFFCBD5E1),
+                          width: 1.2,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Botón Principal Guardar Configuración
+                    ElevatedButton.icon(
+                      onPressed: _guardando ? null : _guardar,
+                      icon: _guardando
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : const Icon(Icons.save_rounded, size: 18),
+                      label: Text(
+                        _guardando ? 'Guardando...' : 'Guardar Configuración',
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFD97706),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        minimumSize: const Size(double.infinity, 46),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-            ),
-          ),
-          const SizedBox(width: 24),
-
-          // Columna Derecha: Vista Previa en Vivo del Ticket Térmico
-          Expanded(
-            flex: 2,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('VISTA PREVIA EN VIVO (Ticket Térmico)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF64748B))),
-                const SizedBox(height: 8),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0xFFCBD5E1)),
-                    boxShadow: const [
-                      BoxShadow(color: Colors.black12, blurRadius: 6, offset: Offset(0, 2)),
-                    ],
-                  ),
-                  child: Column(
-                    children: [
-                      // Encabezado
-                      Text(
-                        _nombreCtrl.text.isEmpty ? 'MI NEGOCIO' : _nombreCtrl.text.toUpperCase(),
-                        style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.bold, fontSize: 16),
-                        textAlign: TextAlign.center,
-                      ),
-                      if (_dirCtrl.text.isNotEmpty)
-                        Text(_dirCtrl.text, style: const TextStyle(fontFamily: 'monospace', fontSize: 11), textAlign: TextAlign.center),
-                      if (_telCtrl.text.isNotEmpty)
-                        Text('Tel: ${_telCtrl.text}', style: const TextStyle(fontFamily: 'monospace', fontSize: 11), textAlign: TextAlign.center),
-                      const SizedBox(height: 6),
-                      const Text('--------------------------------', style: TextStyle(fontFamily: 'monospace', fontSize: 12)),
-                      const Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Ticket: #0001', style: TextStyle(fontFamily: 'monospace', fontSize: 11)),
-                          Text('25/11/2026 18:00', style: TextStyle(fontFamily: 'monospace', fontSize: 11)),
-                        ],
-                      ),
-                      const Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Cajero: Administrador', style: TextStyle(fontFamily: 'monospace', fontSize: 11)),
-                        ],
-                      ),
-                      const Text('--------------------------------', style: TextStyle(fontFamily: 'monospace', fontSize: 12)),
-                      const Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('CANT  DESCRIPCIÓN       IMPORTE', style: TextStyle(fontFamily: 'monospace', fontSize: 11, fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                      const Text('--------------------------------', style: TextStyle(fontFamily: 'monospace', fontSize: 12)),
-                      const Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('1.00  Leche Entera 1L    \$26.50', style: TextStyle(fontFamily: 'monospace', fontSize: 11)),
-                        ],
-                      ),
-                      const Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('2.00  Refresco 600ml     \$36.00', style: TextStyle(fontFamily: 'monospace', fontSize: 11)),
-                        ],
-                      ),
-                      const Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('0.50  Huevo Blanco Kg    \$19.50', style: TextStyle(fontFamily: 'monospace', fontSize: 11)),
-                        ],
-                      ),
-                      const Text('================================', style: TextStyle(fontFamily: 'monospace', fontSize: 12)),
-                      const Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('TOTAL:', style: TextStyle(fontFamily: 'monospace', fontSize: 14, fontWeight: FontWeight.bold)),
-                          Text('\$82.00', style: TextStyle(fontFamily: 'monospace', fontSize: 14, fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                      const Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Efectivo:', style: TextStyle(fontFamily: 'monospace', fontSize: 11)),
-                          Text('\$100.00', style: TextStyle(fontFamily: 'monospace', fontSize: 11)),
-                        ],
-                      ),
-                      const Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Cambio:', style: TextStyle(fontFamily: 'monospace', fontSize: 11)),
-                          Text('\$18.00', style: TextStyle(fontFamily: 'monospace', fontSize: 11)),
-                        ],
-                      ),
-                      const Text('================================', style: TextStyle(fontFamily: 'monospace', fontSize: 12)),
-                      const SizedBox(height: 8),
-                      Text(
-                        _mensajeCtrl.text,
-                        style: const TextStyle(fontFamily: 'monospace', fontSize: 12, fontWeight: FontWeight.w600),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
             ),
           ),
         ],
@@ -985,7 +2311,8 @@ class _SubPantallaImpresoraState extends State<_SubPantallaImpresora> {
   Future<void> _cargar() async {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
-      _tipoConexion = prefs.getString('impresora_conexion') ?? 'USB / Windows Spooler';
+      _tipoConexion =
+          prefs.getString('impresora_conexion') ?? 'USB / Windows Spooler';
       _anchoPapel = prefs.getString('impresora_ancho') ?? '80 mm';
       _nombreCtrl.text = prefs.getString('impresora_nombre') ?? 'POS-80';
     });
@@ -1018,10 +2345,19 @@ class _SubPantallaImpresoraState extends State<_SubPantallaImpresora> {
       children: [
         DropdownButtonFormField<String>(
           value: _tipoConexion,
-          decoration: const InputDecoration(labelText: 'Tipo de conexión', border: OutlineInputBorder()),
+          decoration: const InputDecoration(
+            labelText: 'Tipo de conexión',
+            border: OutlineInputBorder(),
+          ),
           items: const [
-            DropdownMenuItem(value: 'USB / Windows Spooler', child: Text('USB / Windows Spooler')),
-            DropdownMenuItem(value: 'Red / IP', child: Text('Red / IP Ethernet o Wi-Fi')),
+            DropdownMenuItem(
+              value: 'USB / Windows Spooler',
+              child: Text('USB / Windows Spooler'),
+            ),
+            DropdownMenuItem(
+              value: 'Red / IP',
+              child: Text('Red / IP Ethernet o Wi-Fi'),
+            ),
             DropdownMenuItem(value: 'Bluetooth', child: Text('Bluetooth')),
           ],
           onChanged: (v) => setState(() => _tipoConexion = v!),
@@ -1029,7 +2365,10 @@ class _SubPantallaImpresoraState extends State<_SubPantallaImpresora> {
         const SizedBox(height: 14),
         DropdownButtonFormField<String>(
           value: _anchoPapel,
-          decoration: const InputDecoration(labelText: 'Ancho de papel térmico', border: OutlineInputBorder()),
+          decoration: const InputDecoration(
+            labelText: 'Ancho de papel térmico',
+            border: OutlineInputBorder(),
+          ),
           items: const [
             DropdownMenuItem(value: '58 mm', child: Text('58 mm (Pequeña)')),
             DropdownMenuItem(value: '80 mm', child: Text('80 mm (Estándar)')),
@@ -1039,7 +2378,10 @@ class _SubPantallaImpresoraState extends State<_SubPantallaImpresora> {
         const SizedBox(height: 14),
         TextField(
           controller: _nombreCtrl,
-          decoration: const InputDecoration(labelText: 'Nombre de impresora o Dirección IP', border: OutlineInputBorder()),
+          decoration: const InputDecoration(
+            labelText: 'Nombre de impresora o Dirección IP',
+            border: OutlineInputBorder(),
+          ),
         ),
         const SizedBox(height: 20),
         Row(
@@ -1047,7 +2389,11 @@ class _SubPantallaImpresoraState extends State<_SubPantallaImpresora> {
             OutlinedButton.icon(
               onPressed: () {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Enviando página de prueba a "${_nombreCtrl.text}"...')),
+                  SnackBar(
+                    content: Text(
+                      'Enviando página de prueba a "${_nombreCtrl.text}"...',
+                    ),
+                  ),
                 );
               },
               icon: const Icon(Icons.print_outlined),
@@ -1056,7 +2402,10 @@ class _SubPantallaImpresoraState extends State<_SubPantallaImpresora> {
             const Spacer(),
             ElevatedButton(
               onPressed: _guardar,
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D9488), foregroundColor: Colors.white),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0D9488),
+                foregroundColor: Colors.white,
+              ),
               child: const Text('Guardar'),
             ),
           ],
@@ -1100,7 +2449,9 @@ class _SubPantallaLectorState extends State<_SubPantallaLector> {
     await prefs.setString('lector_modo', _modo);
     await prefs.setBool('lector_enter', _enviarEnter);
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Configuración del lector guardada.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Configuración del lector guardada.')),
+      );
     }
   }
 
@@ -1119,17 +2470,28 @@ class _SubPantallaLectorState extends State<_SubPantallaLector> {
       children: [
         DropdownButtonFormField<String>(
           value: _modo,
-          decoration: const InputDecoration(labelText: 'Modo de operación', border: OutlineInputBorder()),
+          decoration: const InputDecoration(
+            labelText: 'Modo de operación',
+            border: OutlineInputBorder(),
+          ),
           items: const [
-            DropdownMenuItem(value: 'Emulación de Teclado HID', child: Text('Emulación de Teclado HID (Recomendado)')),
-            DropdownMenuItem(value: 'Puerto Serial COM', child: Text('Puerto Serial COM / Virtual')),
+            DropdownMenuItem(
+              value: 'Emulación de Teclado HID',
+              child: Text('Emulación de Teclado HID (Recomendado)'),
+            ),
+            DropdownMenuItem(
+              value: 'Puerto Serial COM',
+              child: Text('Puerto Serial COM / Virtual'),
+            ),
           ],
           onChanged: (v) => setState(() => _modo = v!),
         ),
         const SizedBox(height: 14),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('El lector envía "Enter" automáticamente tras escanear'),
+          title: const Text(
+            'El lector envía "Enter" automáticamente tras escanear',
+          ),
           value: _enviarEnter,
           onChanged: (v) => setState(() => _enviarEnter = v ?? true),
         ),
@@ -1148,7 +2510,10 @@ class _SubPantallaLectorState extends State<_SubPantallaLector> {
           alignment: Alignment.centerRight,
           child: ElevatedButton(
             onPressed: _guardar,
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF4F46E5), foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF4F46E5),
+              foregroundColor: Colors.white,
+            ),
             child: const Text('Guardar'),
           ),
         ),
@@ -1190,7 +2555,9 @@ class _SubPantallaCajonState extends State<_SubPantallaCajon> {
     await prefs.setBool('cajon_auto', _abrirEnEfectivo);
     await prefs.setString('cajon_disparo', _disparo);
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Configuración del cajón guardada.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Configuración del cajón guardada.')),
+      );
     }
   }
 
@@ -1203,17 +2570,28 @@ class _SubPantallaCajonState extends State<_SubPantallaCajon> {
       children: [
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('Abrir cajón automáticamente al cobrar en efectivo'),
+          title: const Text(
+            'Abrir cajón automáticamente al cobrar en efectivo',
+          ),
           value: _abrirEnEfectivo,
           onChanged: (v) => setState(() => _abrirEnEfectivo = v),
         ),
         const SizedBox(height: 14),
         DropdownButtonFormField<String>(
           value: _disparo,
-          decoration: const InputDecoration(labelText: 'Método de disparo', border: OutlineInputBorder()),
+          decoration: const InputDecoration(
+            labelText: 'Método de disparo',
+            border: OutlineInputBorder(),
+          ),
           items: const [
-            DropdownMenuItem(value: 'Vía impresora RJ11', child: Text('Conectado a la Impresora de Tickets (Cable RJ11)')),
-            DropdownMenuItem(value: 'Puerto Serial', child: Text('Puerto Serial Directo a PC')),
+            DropdownMenuItem(
+              value: 'Vía impresora RJ11',
+              child: Text('Conectado a la Impresora de Tickets (Cable RJ11)'),
+            ),
+            DropdownMenuItem(
+              value: 'Puerto Serial',
+              child: Text('Puerto Serial Directo a PC'),
+            ),
           ],
           onChanged: (v) => setState(() => _disparo = v!),
         ),
@@ -1223,7 +2601,11 @@ class _SubPantallaCajonState extends State<_SubPantallaCajon> {
             OutlinedButton.icon(
               onPressed: () {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Enviando pulso de apertura al cajón de dinero...')),
+                  const SnackBar(
+                    content: Text(
+                      'Enviando pulso de apertura al cajón de dinero...',
+                    ),
+                  ),
                 );
               },
               icon: const Icon(Icons.lock_open_rounded),
@@ -1232,7 +2614,10 @@ class _SubPantallaCajonState extends State<_SubPantallaCajon> {
             const Spacer(),
             ElevatedButton(
               onPressed: _guardar,
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF16A34A), foregroundColor: Colors.white),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF16A34A),
+                foregroundColor: Colors.white,
+              ),
               child: const Text('Guardar'),
             ),
           ],
@@ -1281,7 +2666,9 @@ class _SubPantallaBasculaState extends State<_SubPantallaBascula> {
     await prefs.setString('bascula_baud', _baudRate);
     await prefs.setString('bascula_protocolo', _protocolo);
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Configuración de báscula guardada.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Configuración de báscula guardada.')),
+      );
     }
   }
 
@@ -1294,7 +2681,9 @@ class _SubPantallaBasculaState extends State<_SubPantallaBascula> {
       children: [
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('Habilitar lectura automática de báscula para productos a Granel'),
+          title: const Text(
+            'Habilitar lectura automática de báscula para productos a Granel',
+          ),
           value: _habilitarBascula,
           onChanged: (v) => setState(() => _habilitarBascula = v),
         ),
@@ -1304,24 +2693,34 @@ class _SubPantallaBasculaState extends State<_SubPantallaBascula> {
             Expanded(
               child: DropdownButtonFormField<String>(
                 value: _puerto,
-                decoration: const InputDecoration(labelText: 'Puerto Serial', border: OutlineInputBorder()),
+                decoration: const InputDecoration(
+                  labelText: 'Puerto Serial',
+                  border: OutlineInputBorder(),
+                ),
                 items: List.generate(10, (i) => 'COM${i + 1}')
                     .map((p) => DropdownMenuItem(value: p, child: Text(p)))
                     .toList(),
-                onChanged: _habilitarBascula ? (v) => setState(() => _puerto = v!) : null,
+                onChanged: _habilitarBascula
+                    ? (v) => setState(() => _puerto = v!)
+                    : null,
               ),
             ),
             const SizedBox(width: 14),
             Expanded(
               child: DropdownButtonFormField<String>(
                 value: _baudRate,
-                decoration: const InputDecoration(labelText: 'Baud Rate', border: OutlineInputBorder()),
+                decoration: const InputDecoration(
+                  labelText: 'Baud Rate',
+                  border: OutlineInputBorder(),
+                ),
                 items: const [
                   DropdownMenuItem(value: '9600', child: Text('9600')),
                   DropdownMenuItem(value: '19200', child: Text('19200')),
                   DropdownMenuItem(value: '115200', child: Text('115200')),
                 ],
-                onChanged: _habilitarBascula ? (v) => setState(() => _baudRate = v!) : null,
+                onChanged: _habilitarBascula
+                    ? (v) => setState(() => _baudRate = v!)
+                    : null,
               ),
             ),
           ],
@@ -1329,13 +2728,27 @@ class _SubPantallaBasculaState extends State<_SubPantallaBascula> {
         const SizedBox(height: 14),
         DropdownButtonFormField<String>(
           value: _protocolo,
-          decoration: const InputDecoration(labelText: 'Protocolo de Báscula', border: OutlineInputBorder()),
+          decoration: const InputDecoration(
+            labelText: 'Protocolo de Báscula',
+            border: OutlineInputBorder(),
+          ),
           items: const [
-            DropdownMenuItem(value: 'Torrey', child: Text('Torrey (MFQ / L-EQ / L-PC)')),
-            DropdownMenuItem(value: 'Rhino', child: Text('Rhino (BAR-8 / BAPCA)')),
-            DropdownMenuItem(value: 'Genérico', child: Text('Genérico Serial RS-232')),
+            DropdownMenuItem(
+              value: 'Torrey',
+              child: Text('Torrey (MFQ / L-EQ / L-PC)'),
+            ),
+            DropdownMenuItem(
+              value: 'Rhino',
+              child: Text('Rhino (BAR-8 / BAPCA)'),
+            ),
+            DropdownMenuItem(
+              value: 'Genérico',
+              child: Text('Genérico Serial RS-232'),
+            ),
           ],
-          onChanged: _habilitarBascula ? (v) => setState(() => _protocolo = v!) : null,
+          onChanged: _habilitarBascula
+              ? (v) => setState(() => _protocolo = v!)
+              : null,
         ),
         const SizedBox(height: 20),
         Row(
@@ -1344,7 +2757,11 @@ class _SubPantallaBasculaState extends State<_SubPantallaBascula> {
               onPressed: _habilitarBascula
                   ? () {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Leyendo peso desde $_puerto ($_protocolo): 1.450 Kg')),
+                        SnackBar(
+                          content: Text(
+                            'Leyendo peso desde $_puerto ($_protocolo): 1.450 Kg',
+                          ),
+                        ),
                       );
                     }
                   : null,
@@ -1354,7 +2771,10 @@ class _SubPantallaBasculaState extends State<_SubPantallaBascula> {
             const Spacer(),
             ElevatedButton(
               onPressed: _guardar,
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF7C3AED), foregroundColor: Colors.white),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF7C3AED),
+                foregroundColor: Colors.white,
+              ),
               child: const Text('Guardar'),
             ),
           ],
@@ -1377,7 +2797,9 @@ Widget _buildCardDispositivo({
         constraints: const BoxConstraints(maxWidth: 580),
         child: Card(
           elevation: 2,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Column(
@@ -1387,7 +2809,14 @@ Widget _buildCardDispositivo({
                   children: [
                     Icon(icono, color: color, size: 24),
                     const SizedBox(width: 10),
-                    Text(titulo, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: color)),
+                    Text(
+                      titulo,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                        color: color,
+                      ),
+                    ),
                   ],
                 ),
                 const Divider(height: 24),
@@ -1408,7 +2837,8 @@ class _SubPantallaRespaldoAuto extends StatefulWidget {
   const _SubPantallaRespaldoAuto();
 
   @override
-  State<_SubPantallaRespaldoAuto> createState() => _SubPantallaRespaldoAutoState();
+  State<_SubPantallaRespaldoAuto> createState() =>
+      _SubPantallaRespaldoAutoState();
 }
 
 class _SubPantallaRespaldoAutoState extends State<_SubPantallaRespaldoAuto> {
@@ -1441,7 +2871,9 @@ class _SubPantallaRespaldoAutoState extends State<_SubPantallaRespaldoAuto> {
   }
 
   Future<void> _elegirCarpeta() async {
-    final ruta = await FilePicker.getDirectoryPath(dialogTitle: 'Seleccionar carpeta para respaldos automáticos');
+    final ruta = await FilePicker.getDirectoryPath(
+      dialogTitle: 'Seleccionar carpeta para respaldos automáticos',
+    );
     if (ruta != null && ruta.isNotEmpty) {
       setState(() => _carpeta = ruta);
       await BackupService.instance.setCarpetaRespaldos(ruta);
@@ -1454,18 +2886,26 @@ class _SubPantallaRespaldoAutoState extends State<_SubPantallaRespaldoAuto> {
         await Process.run('explorer.exe', [_carpeta]);
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo abrir la carpeta: $e')));
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No se pudo abrir la carpeta: $e')),
+        );
     }
   }
 
   Future<void> _ejecutarPrueba() async {
     setState(() => _ejecutandoPrueba = true);
-    final ok = await BackupService.instance.ejecutarRespaldoAutomaticoSiActivo();
+    final ok = await BackupService.instance
+        .ejecutarRespaldoAutomaticoSiActivo();
     if (mounted) {
       setState(() => _ejecutandoPrueba = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(ok ? '¡Respaldo automático generado con éxito!' : 'No se pudo generar el respaldo.'),
+          content: Text(
+            ok
+                ? '¡Respaldo automático generado con éxito!'
+                : 'No se pudo generar el respaldo.',
+          ),
           backgroundColor: ok ? Colors.green.shade700 : AppColors.error,
         ),
       );
@@ -1483,7 +2923,9 @@ class _SubPantallaRespaldoAutoState extends State<_SubPantallaRespaldoAuto> {
           constraints: const BoxConstraints(maxWidth: 680),
           child: Card(
             elevation: 2,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
@@ -1491,27 +2933,46 @@ class _SubPantallaRespaldoAutoState extends State<_SubPantallaRespaldoAuto> {
                 children: [
                   const Row(
                     children: [
-                      Icon(Icons.auto_mode_rounded, color: Color(0xFF0284C7), size: 24),
+                      Icon(
+                        Icons.auto_mode_rounded,
+                        color: Color(0xFF0284C7),
+                        size: 24,
+                      ),
                       SizedBox(width: 10),
-                      Text('RESPALDO AUTOMÁTICO DE SEGURIDAD',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF0369A1))),
+                      Text(
+                        'RESPALDO AUTOMÁTICO DE SEGURIDAD',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          color: Color(0xFF0369A1),
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 6),
-                  const Text('Genera una copia íntegra de la base de datos local cada vez que se cierra la aplicación.'),
+                  const Text(
+                    'Genera una copia íntegra de la base de datos local cada vez que se cierra la aplicación.',
+                  ),
                   const Divider(height: 24),
 
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Crear respaldo automático de la base de datos local al cerrar el programa',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: const Text('Recomendado para prevenir pérdidas ante cortes de energía o fallos de equipo.'),
+                    title: const Text(
+                      'Crear respaldo automático de la base de datos local al cerrar el programa',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: const Text(
+                      'Recomendado para prevenir pérdidas ante cortes de energía o fallos de equipo.',
+                    ),
                     value: _activo,
                     onChanged: _toggleActivo,
                   ),
                   const SizedBox(height: 16),
 
-                  const Text('Carpeta destino de almacenamiento:', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                  const Text(
+                    'Carpeta destino de almacenamiento:',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  ),
                   const SizedBox(height: 8),
                   Container(
                     padding: const EdgeInsets.all(12),
@@ -1522,9 +2983,21 @@ class _SubPantallaRespaldoAutoState extends State<_SubPantallaRespaldoAuto> {
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.folder_open, size: 20, color: Color(0xFF64748B)),
+                        const Icon(
+                          Icons.folder_open,
+                          size: 20,
+                          color: Color(0xFF64748B),
+                        ),
                         const SizedBox(width: 10),
-                        Expanded(child: Text(_carpeta, style: const TextStyle(fontSize: 13, fontFamily: 'monospace'))),
+                        Expanded(
+                          child: Text(
+                            _carpeta,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontFamily: 'monospace',
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -1534,9 +3007,15 @@ class _SubPantallaRespaldoAutoState extends State<_SubPantallaRespaldoAuto> {
                     children: [
                       ElevatedButton.icon(
                         onPressed: _elegirCarpeta,
-                        icon: const Icon(Icons.folder_shared_outlined, size: 16),
+                        icon: const Icon(
+                          Icons.folder_shared_outlined,
+                          size: 16,
+                        ),
                         label: const Text('Elegir carpeta...'),
-                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0284C7), foregroundColor: Colors.white),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF0284C7),
+                          foregroundColor: Colors.white,
+                        ),
                       ),
                       const SizedBox(width: 10),
                       OutlinedButton.icon(
@@ -1548,10 +3027,20 @@ class _SubPantallaRespaldoAutoState extends State<_SubPantallaRespaldoAuto> {
                       ElevatedButton.icon(
                         onPressed: _ejecutandoPrueba ? null : _ejecutarPrueba,
                         icon: _ejecutandoPrueba
-                            ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  color: Colors.white,
+                                  strokeWidth: 2,
+                                ),
+                              )
                             : const Icon(Icons.play_arrow_rounded, size: 18),
                         label: const Text('Probar respaldo ahora'),
-                        style: ElevatedButton.styleFrom(backgroundColor: Colors.green.shade700, foregroundColor: Colors.white),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.green.shade700,
+                          foregroundColor: Colors.white,
+                        ),
                       ),
                     ],
                   ),
@@ -1566,12 +3055,19 @@ class _SubPantallaRespaldoAutoState extends State<_SubPantallaRespaldoAuto> {
                     ),
                     child: const Row(
                       children: [
-                        Icon(Icons.info_outline, color: Color(0xFF16A34A), size: 18),
+                        Icon(
+                          Icons.info_outline,
+                          color: Color(0xFF16A34A),
+                          size: 18,
+                        ),
                         SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             'Rotación Inteligente: Para no saturar el almacenamiento, el sistema conserva automáticamente únicamente los últimos 15 respaldos dentro de la carpeta seleccionada.',
-                            style: TextStyle(fontSize: 12, color: Color(0xFF166534)),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF166534),
+                            ),
                           ),
                         ),
                       ],
@@ -1594,10 +3090,12 @@ class _SubPantallaRespaldosManuales extends StatefulWidget {
   const _SubPantallaRespaldosManuales();
 
   @override
-  State<_SubPantallaRespaldosManuales> createState() => _SubPantallaRespaldosManualesState();
+  State<_SubPantallaRespaldosManuales> createState() =>
+      _SubPantallaRespaldosManualesState();
 }
 
-class _SubPantallaRespaldosManualesState extends State<_SubPantallaRespaldosManuales> {
+class _SubPantallaRespaldosManualesState
+    extends State<_SubPantallaRespaldosManuales> {
   // Descarga
   String _origenDescarga = 'Local';
   bool _descargando = false;
@@ -1611,13 +3109,16 @@ class _SubPantallaRespaldosManualesState extends State<_SubPantallaRespaldosManu
   Future<void> _descargarRespaldo() async {
     setState(() => _descargando = true);
     try {
-      final data = await BackupService.instance.generarRespaldo(origen: _origenDescarga);
+      final data = await BackupService.instance.generarRespaldo(
+        origen: _origenDescarga,
+      );
       const encoder = JsonEncoder.withIndent('  ');
       final jsonStr = encoder.convert(data);
       final bytes = Uint8List.fromList(utf8.encode(jsonStr));
 
       final now = DateTime.now();
-      final stamp = '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_'
+      final stamp =
+          '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_'
           '${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
       final fileName = 'respaldo_${_origenDescarga.toLowerCase()}_$stamp.json';
 
@@ -1629,12 +3130,20 @@ class _SubPantallaRespaldosManualesState extends State<_SubPantallaRespaldosManu
 
       if (uri != null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Respaldo guardado exitosamente: $fileName'), backgroundColor: Colors.green.shade700),
+          SnackBar(
+            content: Text('Respaldo guardado exitosamente: $fileName'),
+            backgroundColor: Colors.green.shade700,
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error al generar respaldo: $e'), backgroundColor: AppColors.error));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error al generar respaldo: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _descargando = false);
@@ -1658,11 +3167,21 @@ class _SubPantallaRespaldosManualesState extends State<_SubPantallaRespaldosManu
         if (parsed is Map<String, dynamic> && parsed.containsKey('tablas')) {
           setState(() => _archivoLeido = parsed);
         } else {
-          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('El archivo no es un respaldo válido de Abarrotes 3M.')));
+          if (mounted)
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'El archivo no es un respaldo válido de Abarrotes 3M.',
+                ),
+              ),
+            );
         }
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error al leer archivo: $e')));
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error al leer archivo: $e')));
     }
   }
 
@@ -1685,10 +3204,16 @@ class _SubPantallaRespaldosManualesState extends State<_SubPantallaRespaldosManu
           '¿Deseas continuar?',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFEA580C), foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEA580C),
+              foregroundColor: Colors.white,
+            ),
             child: const Text('Sí, Restaurar Datos'),
           ),
         ],
@@ -1706,10 +3231,16 @@ class _SubPantallaRespaldosManualesState extends State<_SubPantallaRespaldosManu
         dest = 'Ambas';
       }
 
-      await BackupService.instance.restaurarRespaldo(backupData: _archivoLeido!, destino: dest);
+      await BackupService.instance.restaurarRespaldo(
+        backupData: _archivoLeido!,
+        destino: dest,
+      );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: const Text('¡Base de datos restaurada correctamente!'), backgroundColor: Colors.green.shade700),
+          SnackBar(
+            content: const Text('¡Base de datos restaurada correctamente!'),
+            backgroundColor: Colors.green.shade700,
+          ),
         );
         setState(() {
           _archivoLeido = null;
@@ -1718,7 +3249,12 @@ class _SubPantallaRespaldosManualesState extends State<_SubPantallaRespaldosManu
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error en restauración: $e'), backgroundColor: AppColors.error));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error en restauración: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _restaurando = false);
@@ -1735,7 +3271,9 @@ class _SubPantallaRespaldosManualesState extends State<_SubPantallaRespaldosManu
           // 1. DESCARGA MANUAL
           Card(
             elevation: 2,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
@@ -1743,36 +3281,72 @@ class _SubPantallaRespaldosManualesState extends State<_SubPantallaRespaldosManu
                 children: [
                   const Row(
                     children: [
-                      Icon(Icons.download_rounded, color: Color(0xFFEA580C), size: 24),
+                      Icon(
+                        Icons.download_rounded,
+                        color: Color(0xFFEA580C),
+                        size: 24,
+                      ),
                       SizedBox(width: 10),
-                      Text('DESCARGAR RESPALDO MANUAL DE LA BASE DE DATOS',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFFC2410C))),
+                      Text(
+                        'DESCARGAR RESPALDO MANUAL DE LA BASE DE DATOS',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          color: Color(0xFFC2410C),
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 6),
-                  const Text('Genera un archivo .json completo con las 14 tablas del sistema para guardarlo en una memoria USB o disco externo.'),
+                  const Text(
+                    'Genera un archivo .json completo con las 14 tablas del sistema para guardarlo en una memoria USB o disco externo.',
+                  ),
                   const Divider(height: 24),
 
                   Row(
                     children: [
-                      const Text('Origen de los datos: ', style: TextStyle(fontWeight: FontWeight.bold)),
+                      const Text(
+                        'Origen de los datos: ',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
                       const SizedBox(width: 12),
                       SegmentedButton<String>(
                         segments: const [
-                          ButtonSegment(value: 'Local', label: Text('Base de Datos Local (PostgreSQL)')),
-                          ButtonSegment(value: 'Nube', label: Text('Base de Datos en la Nube (Supabase)')),
+                          ButtonSegment(
+                            value: 'Local',
+                            label: Text('Base de Datos Local (PostgreSQL)'),
+                          ),
+                          ButtonSegment(
+                            value: 'Nube',
+                            label: Text('Base de Datos en la Nube (Supabase)'),
+                          ),
                         ],
                         selected: {_origenDescarga},
-                        onSelectionChanged: (set) => setState(() => _origenDescarga = set.first),
+                        onSelectionChanged: (set) =>
+                            setState(() => _origenDescarga = set.first),
                       ),
                       const Spacer(),
                       ElevatedButton.icon(
                         onPressed: _descargando ? null : _descargarRespaldo,
                         icon: _descargando
-                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  color: Colors.white,
+                                  strokeWidth: 2,
+                                ),
+                              )
                             : const Icon(Icons.file_download_outlined),
-                        label: Text(_descargando ? 'Generando...' : 'Descargar Respaldo (.json)'),
-                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFEA580C), foregroundColor: Colors.white),
+                        label: Text(
+                          _descargando
+                              ? 'Generando...'
+                              : 'Descargar Respaldo (.json)',
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFEA580C),
+                          foregroundColor: Colors.white,
+                        ),
                       ),
                     ],
                   ),
@@ -1785,7 +3359,9 @@ class _SubPantallaRespaldosManualesState extends State<_SubPantallaRespaldosManu
           // 2. RESTAURACIÓN DESDE ARCHIVO
           Card(
             elevation: 2,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
@@ -1793,14 +3369,26 @@ class _SubPantallaRespaldosManualesState extends State<_SubPantallaRespaldosManu
                 children: [
                   const Row(
                     children: [
-                      Icon(Icons.settings_backup_restore_rounded, color: Color(0xFF2563EB), size: 24),
+                      Icon(
+                        Icons.settings_backup_restore_rounded,
+                        color: Color(0xFF2563EB),
+                        size: 24,
+                      ),
                       SizedBox(width: 10),
-                      Text('RESTAURAR / ACTUALIZAR BASE DE DATOS DESDE ARCHIVO',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF1D4ED8))),
+                      Text(
+                        'RESTAURAR / ACTUALIZAR BASE DE DATOS DESDE ARCHIVO',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          color: Color(0xFF1D4ED8),
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 6),
-                  const Text('Carga un archivo .json de respaldo para reconstruir o sincronizar la información del sistema en orden estricto de dependencias.'),
+                  const Text(
+                    'Carga un archivo .json de respaldo para reconstruir o sincronizar la información del sistema en orden estricto de dependencias.',
+                  ),
                   const Divider(height: 24),
 
                   Row(
@@ -1808,12 +3396,20 @@ class _SubPantallaRespaldosManualesState extends State<_SubPantallaRespaldosManu
                       ElevatedButton.icon(
                         onPressed: _seleccionarArchivoRestaurar,
                         icon: const Icon(Icons.file_open_outlined),
-                        label: const Text('Seleccionar archivo de respaldo (.json)'),
-                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2563EB), foregroundColor: Colors.white),
+                        label: const Text(
+                          'Seleccionar archivo de respaldo (.json)',
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF2563EB),
+                          foregroundColor: Colors.white,
+                        ),
                       ),
                       const SizedBox(width: 14),
                       if (_nombreArchivoLeido != null)
-                        Text('Archivo: $_nombreArchivoLeido', style: const TextStyle(fontWeight: FontWeight.bold)),
+                        Text(
+                          'Archivo: $_nombreArchivoLeido',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
                     ],
                   ),
 
@@ -1832,30 +3428,62 @@ class _SubPantallaRespaldosManualesState extends State<_SubPantallaRespaldosManu
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text('Origen del respaldo: ${_archivoLeido!['origen'] ?? 'Desconocido'} • Terminal: ${_archivoLeido!['terminal_origen'] ?? '-'}',
-                                  style: const TextStyle(fontWeight: FontWeight.bold)),
-                              Text('Fecha: ${_archivoLeido!['fecha_generacion'] ?? '-'}',
-                                  style: const TextStyle(color: Color(0xFF64748B))),
+                              Text(
+                                'Origen del respaldo: ${_archivoLeido!['origen'] ?? 'Desconocido'} • Terminal: ${_archivoLeido!['terminal_origen'] ?? '-'}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Text(
+                                'Fecha: ${_archivoLeido!['fecha_generacion'] ?? '-'}',
+                                style: const TextStyle(
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
                             ],
                           ),
                           const Divider(height: 20),
-                          const Text('Resumen de registros por tabla a restaurar:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          const Text(
+                            'Resumen de registros por tabla a restaurar:',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
+                          ),
                           const SizedBox(height: 10),
                           Wrap(
                             spacing: 12,
                             runSpacing: 8,
-                            children: (_archivoLeido!['resumen_registros'] as Map<String, dynamic>? ?? {})
-                                .entries
-                                .map((e) => Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius: BorderRadius.circular(4),
-                                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                            children:
+                                (_archivoLeido!['resumen_registros']
+                                            as Map<String, dynamic>? ??
+                                        {})
+                                    .entries
+                                    .map(
+                                      (e) => Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white,
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                          border: Border.all(
+                                            color: const Color(0xFFE2E8F0),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          '${e.key}: ${e.value}',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
                                       ),
-                                      child: Text('${e.key}: ${e.value}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                                    ))
-                                .toList(),
+                                    )
+                                    .toList(),
                           ),
                         ],
                       ),
@@ -1864,25 +3492,54 @@ class _SubPantallaRespaldosManualesState extends State<_SubPantallaRespaldosManu
 
                     Row(
                       children: [
-                        const Text('Destino de restauración: ', style: TextStyle(fontWeight: FontWeight.bold)),
+                        const Text(
+                          'Destino de restauración: ',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
                         const SizedBox(width: 10),
                         DropdownButton<String>(
                           value: _destinoRestauracion,
                           items: const [
-                            DropdownMenuItem(value: 'Solo Local (PostgreSQL)', child: Text('Solo Local (PostgreSQL)')),
-                            DropdownMenuItem(value: 'Solo Nube (Supabase)', child: Text('Solo Nube (Supabase)')),
-                            DropdownMenuItem(value: 'Ambas Bases de Datos', child: Text('Ambas Bases de Datos')),
+                            DropdownMenuItem(
+                              value: 'Solo Local (PostgreSQL)',
+                              child: Text('Solo Local (PostgreSQL)'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'Solo Nube (Supabase)',
+                              child: Text('Solo Nube (Supabase)'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'Ambas Bases de Datos',
+                              child: Text('Ambas Bases de Datos'),
+                            ),
                           ],
-                          onChanged: (v) => setState(() => _destinoRestauracion = v!),
+                          onChanged: (v) =>
+                              setState(() => _destinoRestauracion = v!),
                         ),
                         const Spacer(),
                         ElevatedButton.icon(
-                          onPressed: _restaurando ? null : _ejecutarRestauracion,
+                          onPressed: _restaurando
+                              ? null
+                              : _ejecutarRestauracion,
                           icon: _restaurando
-                              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    color: Colors.white,
+                                    strokeWidth: 2,
+                                  ),
+                                )
                               : const Icon(Icons.check_circle_rounded),
-                          label: Text(_restaurando ? 'Restaurando...' : 'Restaurar Base de Datos'),
-                          style: ElevatedButton.styleFrom(backgroundColor: Colors.green.shade700, foregroundColor: Colors.white),
+                          label: Text(
+                            _restaurando
+                                ? 'Restaurando...'
+                                : 'Restaurar Base de Datos',
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.green.shade700,
+                            foregroundColor: Colors.white,
+                          ),
                         ),
                       ],
                     ),
