@@ -67,7 +67,6 @@ class ItemBajoStock {
 
 /// Modelo de fila para el Reporte de Movimientos y Kardex.
 class MovimientoInventarioDetalle {
-  final int idMovimiento;
   final DateTime fecha;
   final String codigoProducto;
   final String descripcionProducto;
@@ -79,7 +78,6 @@ class MovimientoInventarioDetalle {
   final String usuario;
 
   const MovimientoInventarioDetalle({
-    required this.idMovimiento,
     required this.fecha,
     required this.codigoProducto,
     required this.descripcionProducto,
@@ -247,7 +245,7 @@ class InventarioRepository {
     if (_db.isCloudOnlyMode) {
       var query = _db.supabase
           .from('tbl_movimientos_inventario')
-          .select('id_movimiento, fecha_registro, tipo_movimiento, cantidad, existencia_anterior, existencia_nueva, motivo, tbl_productos(codigo_barras, descripcion), tbl_usuarios(nombre_completo, nombre_usuario)');
+          .select('fecha_registro, tipo_movimiento, cantidad, existencia_anterior, existencia_nueva, motivo, tbl_productos(codigo_barras, descripcion), tbl_usuarios(nombre_completo, nombre_usuario)');
 
       if (idProducto != null) {
         query = query.eq('id_producto', idProducto);
@@ -274,7 +272,6 @@ class InventarioRepository {
         final usr = (u is Map ? (u['nombre_completo'] ?? u['nombre_usuario']) : null)?.toString() ?? 'Sistema';
 
         return MovimientoInventarioDetalle(
-          idMovimiento: parseIntSafe(m['id_movimiento']),
           fecha: parseDateTime(m['fecha_registro']),
           codigoProducto: cod,
           descripcionProducto: desc,
@@ -289,7 +286,7 @@ class InventarioRepository {
     }
 
     String sql = '''
-      SELECT m.id_movimiento, m.fecha_registro,
+      SELECT m.fecha_registro,
              p.codigo_barras, p.descripcion,
              m.tipo_movimiento, m.cantidad,
              m.existencia_anterior, m.existencia_nueva,
@@ -329,7 +326,6 @@ class InventarioRepository {
     return res.map((r) {
       final m = r.toColumnMap();
       return MovimientoInventarioDetalle(
-        idMovimiento: parseIntSafe(m['id_movimiento']),
         fecha: parseDateTime(m['fecha_registro']),
         codigoProducto: parsePgString(m['codigo_barras']),
         descripcionProducto: parsePgString(m['descripcion']),
