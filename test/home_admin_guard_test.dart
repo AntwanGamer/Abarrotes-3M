@@ -21,7 +21,7 @@ void main() {
         permisosVentanas: PermisosVentanas.todos(),
         fechaRegistro: DateTime.now(),
         fechaActualizacion: DateTime.now(),
-        uuidSync: 'uuid-1',
+        uuidSync: 'uuid-1', nombreCompleto: '',
       );
 
       final usuarioSinGestion = UsuarioDB(
@@ -31,7 +31,7 @@ void main() {
         permisosVentanas: PermisosVentanas.cajero(),
         fechaRegistro: DateTime.now(),
         fechaActualizacion: DateTime.now(),
-        uuidSync: 'uuid-2',
+        uuidSync: 'uuid-2', nombreCompleto: '',
       );
 
       // Usuario con permiso de usuarios_gestionar
