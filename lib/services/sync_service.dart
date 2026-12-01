@@ -29,6 +29,81 @@ class SyncService {
   /// `id_movimiento` es otra, nullable y sin secuencia; no debe usarse como PK.
   static const String kardexIdColumn = 'id_movimiento_inv';
 
+  /// Tablas a bajar en orden de dependencias (14 tablas).
+  static const List<PullConfig> tablasPull = [
+    PullConfig('tbl_usuarios', 'id_usuario', [
+      'nombre_completo', 'nombre_usuario', 'hash_password', 'permisos_ventanas',
+      'ultimo_acceso', 'estatus', 'fecha_registro', 'fecha_actualizacion',
+      'sincronizado', 'terminal_origen',
+    ]),
+    PullConfig('tbl_departamentos', 'id_departamento', [
+      'nombre_departamento', 'estatus', 'fecha_registro', 'fecha_actualizacion',
+      'sincronizado', 'terminal_origen',
+    ]),
+    PullConfig('tbl_clientes', 'id_cliente', [
+      'nombre', 'telefono', 'tiene_limite_credito', 'limite_credito', 'saldo_actual',
+      'estatus', 'fecha_registro', 'fecha_actualizacion',
+      'sincronizado', 'terminal_origen',
+    ]),
+    PullConfig('tbl_formas_pago', 'id_forma_pago', [
+      'nombre_forma_pago', 'estatus', 'fecha_registro', 'fecha_actualizacion',
+      'sincronizado', 'terminal_origen',
+    ]),
+    PullConfig('tbl_configuracion', 'id_configuracion', [
+      'nombre_negocio', 'direccion_negocio', 'telefono_negocio', 'rfc_negocio',
+      'encabezado_extra', 'mensaje_ticket', 'pie_ticket_extra', 'logo_base64',
+      'lineas_superior', 'lineas_inferior', 'incluir_precio_unitario',
+      'descripcion_completa', 'imprimir_datos_cliente', 'imprimir_ticket',
+      'fecha_registro', 'fecha_actualizacion', 'sincronizado', 'terminal_origen',
+    ]),
+    PullConfig('tbl_productos', 'id_producto', [
+      'codigo_barras', 'descripcion', 'id_departamento', 'tipo_venta',
+      'precio_costo', 'precio_venta', 'precio_mayoreo', 'cantidad_mayoreo',
+      'usa_inventario', 'existencia', 'inventario_minimo', 'inventario_maximo',
+      'aplica_iva', 'tasa_iva', 'estatus', 'fecha_registro', 'fecha_actualizacion',
+      'sincronizado', 'terminal_origen',
+    ]),
+    PullConfig('tbl_cortes_caja', 'id_corte', [
+      'id_usuario', 'fecha_apertura', 'fecha_cierre', 'fondo_inicial',
+      'total_ventas', 'total_entradas', 'total_salidas', 'efectivo_esperado',
+      'efectivo_contado', 'diferencia', 'estatus_corte',
+      'fecha_registro', 'fecha_actualizacion', 'sincronizado', 'terminal_origen',
+    ]),
+    PullConfig('tbl_promociones', 'id_promocion', [
+      'nombre_promocion', 'id_producto', 'tipo_promocion', 'cantidad_minima',
+      'cantidad_paga', 'valor_descuento', 'fecha_inicio', 'fecha_fin',
+      'estatus', 'fecha_registro', 'fecha_actualizacion', 'sincronizado', 'terminal_origen',
+    ]),
+    PullConfig('tbl_movimientos_caja', 'id_movimiento_caja', [
+      'id_corte', 'id_usuario', 'tipo_movimiento', 'monto', 'concepto',
+      'fecha_registro', 'sincronizado', 'terminal_origen',
+    ], timestampColumn: 'fecha_registro'),
+    PullConfig('tbl_ventas', 'id_venta', [
+      'folio_ticket', 'id_usuario', 'id_cliente', 'id_corte', 'fecha_venta',
+      'subtotal', 'descuento', 'iva', 'total', 'es_credito', 'estatus_venta',
+      'motivo_cancelacion', 'fecha_registro', 'fecha_actualizacion',
+      'sincronizado', 'terminal_origen',
+    ]),
+    PullConfig('tbl_detalle_ventas', 'id_detalle_venta', [
+      'id_venta', 'id_producto', 'id_promocion', 'descripcion_producto',
+      'cantidad', 'precio_unitario', 'costo_unitario', 'descuento', 'importe',
+      'fecha_registro', 'sincronizado', 'terminal_origen',
+    ], timestampColumn: 'fecha_registro'),
+    PullConfig('tbl_pagos_venta', 'id_pago_venta', [
+      'id_venta', 'id_forma_pago', 'monto', 'cambio',
+      'fecha_registro', 'sincronizado', 'terminal_origen',
+    ], timestampColumn: 'fecha_registro'),
+    PullConfig('tbl_abonos_clientes', 'id_abono', [
+      'id_cliente', 'id_usuario', 'id_corte', 'id_forma_pago', 'monto',
+      'saldo_posterior', 'fecha_registro', 'sincronizado', 'terminal_origen',
+    ], timestampColumn: 'fecha_registro'),
+    PullConfig('tbl_movimientos_inventario', kardexIdColumn, [
+      'id_producto', 'id_usuario', 'tipo_movimiento', 'cantidad',
+      'existencia_anterior', 'existencia_nueva', 'id_referencia', 'motivo',
+      'fecha_registro', 'sincronizado', 'terminal_origen',
+    ], timestampColumn: 'fecha_registro'),
+  ];
+
   late final DatabaseService _db;
   Timer? _timer;
   bool _syncing = false;
@@ -396,82 +471,7 @@ class SyncService {
     final lastPullStr = prefs.getString('last_pull_timestamp');
     final lastPull = lastPullStr ?? '1970-01-01T00:00:00Z';
 
-    // Tablas a bajar (orden de dependencias - 14 tablas)
-    final tablesToPull = [
-      _PullConfig('tbl_usuarios', 'id_usuario', [
-        'nombre_completo', 'nombre_usuario', 'hash_password', 'permisos_ventanas',
-        'ultimo_acceso', 'estatus', 'fecha_registro', 'fecha_actualizacion',
-        'sincronizado', 'terminal_origen',
-      ]),
-      _PullConfig('tbl_departamentos', 'id_departamento', [
-        'nombre_departamento', 'estatus', 'fecha_registro', 'fecha_actualizacion',
-        'sincronizado', 'terminal_origen',
-      ]),
-      _PullConfig('tbl_clientes', 'id_cliente', [
-        'nombre', 'telefono', 'tiene_limite_credito', 'limite_credito', 'saldo_actual',
-        'estatus', 'fecha_registro', 'fecha_actualizacion',
-        'sincronizado', 'terminal_origen',
-      ]),
-      _PullConfig('tbl_formas_pago', 'id_forma_pago', [
-        'nombre_forma_pago', 'estatus', 'fecha_registro', 'fecha_actualizacion',
-        'sincronizado', 'terminal_origen',
-      ]),
-      _PullConfig('tbl_configuracion', 'id_configuracion', [
-        'nombre_negocio', 'direccion_negocio', 'telefono_negocio', 'rfc_negocio',
-        'encabezado_extra', 'mensaje_ticket', 'pie_ticket_extra', 'logo_base64',
-        'lineas_superior', 'lineas_inferior', 'incluir_precio_unitario',
-        'descripcion_completa', 'imprimir_datos_cliente', 'imprimir_ticket',
-        'fecha_registro', 'fecha_actualizacion', 'sincronizado', 'terminal_origen',
-      ]),
-      _PullConfig('tbl_productos', 'id_producto', [
-        'codigo_barras', 'descripcion', 'id_departamento', 'tipo_venta',
-        'precio_costo', 'precio_venta', 'precio_mayoreo', 'cantidad_mayoreo',
-        'usa_inventario', 'existencia', 'inventario_minimo', 'inventario_maximo',
-        'aplica_iva', 'tasa_iva', 'estatus', 'fecha_registro', 'fecha_actualizacion',
-        'sincronizado', 'terminal_origen',
-      ]),
-      _PullConfig('tbl_cortes_caja', 'id_corte', [
-        'id_usuario', 'fecha_apertura', 'fecha_cierre', 'fondo_inicial',
-        'total_ventas', 'total_entradas', 'total_salidas', 'efectivo_esperado',
-        'efectivo_contado', 'diferencia', 'estatus_corte',
-        'fecha_registro', 'fecha_actualizacion', 'sincronizado', 'terminal_origen',
-      ]),
-      _PullConfig('tbl_promociones', 'id_promocion', [
-        'nombre_promocion', 'id_producto', 'tipo_promocion', 'cantidad_minima',
-        'cantidad_paga', 'valor_descuento', 'fecha_inicio', 'fecha_fin',
-        'estatus', 'fecha_registro', 'fecha_actualizacion', 'sincronizado', 'terminal_origen',
-      ]),
-      _PullConfig('tbl_movimientos_caja', 'id_movimiento_caja', [
-        'id_corte', 'id_usuario', 'tipo_movimiento', 'monto', 'concepto',
-        'fecha_registro', 'sincronizado', 'terminal_origen',
-      ], timestampColumn: 'fecha_registro'),
-      _PullConfig('tbl_ventas', 'id_venta', [
-        'folio_ticket', 'id_usuario', 'id_cliente', 'id_corte', 'fecha_venta',
-        'subtotal', 'descuento', 'iva', 'total', 'es_credito', 'estatus_venta',
-        'motivo_cancelacion', 'fecha_registro', 'fecha_actualizacion',
-        'sincronizado', 'terminal_origen',
-      ]),
-      _PullConfig('tbl_detalle_ventas', 'id_detalle_venta', [
-        'id_venta', 'id_producto', 'id_promocion', 'descripcion_producto',
-        'cantidad', 'precio_unitario', 'costo_unitario', 'descuento', 'importe',
-        'sincronizado', 'terminal_origen',
-      ], timestampColumn: null),
-      _PullConfig('tbl_pagos_venta', 'id_pago_venta', [
-        'id_venta', 'id_forma_pago', 'monto', 'cambio',
-        'fecha_registro', 'sincronizado', 'terminal_origen',
-      ], timestampColumn: 'fecha_registro'),
-      _PullConfig('tbl_abonos_clientes', 'id_abono', [
-        'id_cliente', 'id_usuario', 'id_corte', 'id_forma_pago', 'monto',
-        'saldo_posterior', 'fecha_registro', 'sincronizado', 'terminal_origen',
-      ], timestampColumn: 'fecha_registro'),
-      _PullConfig('tbl_movimientos_inventario', kardexIdColumn, [
-        'id_producto', 'id_usuario', 'tipo_movimiento', 'cantidad',
-        'existencia_anterior', 'existencia_nueva', 'id_referencia', 'motivo',
-        'fecha_registro', 'sincronizado', 'terminal_origen',
-      ], timestampColumn: 'fecha_registro'),
-    ];
-
-    for (final config in tablesToPull) {
+    for (final config in tablasPull) {
       await _pullTable(config, lastPull);
     }
 
@@ -485,7 +485,7 @@ class SyncService {
   }
 
   /// Descarga y aplica registros de una tabla específica.
-  Future<void> _pullTable(_PullConfig config, String lastPull) async {
+  Future<void> _pullTable(PullConfig config, String lastPull) async {
     try {
       // Consultar registros modificados después del último pull
       final List<dynamic> remoteRows;
@@ -572,13 +572,13 @@ class FkMapping {
 }
 
 /// Configuración para hacer PULL de una tabla.
-class _PullConfig {
+class PullConfig {
   final String table;
   final String idColumn;
   final List<String> updateColumns;
   final String? timestampColumn;
 
-  const _PullConfig(
+  const PullConfig(
     this.table,
     this.idColumn,
     this.updateColumns, {

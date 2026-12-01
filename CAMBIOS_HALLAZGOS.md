@@ -8,8 +8,8 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 | # | Estado | Commit |
 |---|---|---|
 | H07 | Resuelto | `8c26a36` |
-| H08 | Resuelto | ver `git log --grep "fix(H08)"` |
-| H10 | Pendiente | |
+| H08 | Resuelto | `bc0c665` |
+| H10 | Resuelto | ver `git log --grep "fix(H10)"` |
 | H11 | Pendiente | |
 | H09 | Pendiente | |
 | H01 | Pendiente | |
@@ -69,6 +69,22 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 **Pruebas nuevas:** `test/kardex_pk_test.dart` (3 casos: constante de sync, columna del respaldo igual a la de sync, ninguna de las 14 tablas cae en el valor por defecto `'id'`).
 
 **Verificación:** `flutter analyze` sin errores (52 avisos, igual que la línea base); `flutter test`: 25 pasan, los mismos 8 fallos previos.
+
+---
+
+## H10 — `tbl_detalle_ventas` se descargaba completa en cada ciclo
+
+**Archivo:** `lib/services/sync_service.dart`.
+
+**Cambio:**
+- La configuración de `tbl_detalle_ventas` en el PULL usa `timestampColumn: 'fecha_registro'` (antes `null`) y agrega `'fecha_registro'` a sus columnas.
+- Para poder probarlo sin base de datos, la lista de tablas del PULL salió de `_pull()` a la constante pública `SyncService.tablasPull`, y `_PullConfig` pasó a `PullConfig` (pública, igual que `FkMapping`). El contenido y el orden de las demás tablas no cambiaron. H09 y H11 reutilizarán esta constante.
+
+**Resultado:** después del primer PULL completo, cada ciclo sólo trae los detalles con `fecha_registro` mayor que la última marca. El desfase de zona horaria de esa marca se corrige en H11.
+
+**Pruebas nuevas:** `test/sync_pull_config_test.dart` (4 casos: detalle incremental por `fecha_registro`; ninguna tabla sin columna de tiempo; la columna de tiempo viaja en las columnas de cada tabla; el PULL cubre las 14 tablas en el mismo orden que el respaldo).
+
+**Verificación:** `flutter analyze` sin errores (52 avisos, igual que la línea base); `flutter test`: 29 pasan, los mismos 8 fallos previos.
 
 ---
 
