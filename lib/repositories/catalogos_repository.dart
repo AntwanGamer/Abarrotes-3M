@@ -1,10 +1,28 @@
 import 'dart:developer' as dev;
+import 'package:postgres/postgres.dart';
 import '../models/departamento.dart';
 import '../models/forma_pago.dart';
 import '../models/configuracion.dart';
 import '../models/helpers.dart';
 import '../models/promocion.dart';
 import '../services/database_service.dart';
+
+class ProductoDepartamentoResumen {
+  final String codigoBarras;
+  final String descripcion;
+
+  const ProductoDepartamentoResumen({
+    required this.codigoBarras,
+    required this.descripcion,
+  });
+
+  factory ProductoDepartamentoResumen.fromMap(Map<String, dynamic> map) {
+    return ProductoDepartamentoResumen(
+      codigoBarras: parsePgString(map['codigo_barras']),
+      descripcion: parsePgString(map['descripcion']),
+    );
+  }
+}
 
 /// Promoción extendida con información legible del producto asociado.
 class PromocionConProducto {
@@ -38,6 +56,8 @@ class CatalogosRepository {
 
   /// Obtiene departamentos activos.
   Future<List<Departamento>> obtenerDepartamentos() async {
+    await _obtenerOCrearIdSinDepartamento();
+
     if (_db.isCloudOnlyMode) {
       final res = await _db.supabase
           .from('tbl_departamentos')
@@ -51,6 +71,28 @@ class CatalogosRepository {
       "SELECT * FROM tbl_departamentos WHERE estatus::text = 'Activo' ORDER BY nombre_departamento ASC",
     );
     return res.map((r) => Departamento.fromMap(r.toColumnMap())).toList();
+  }
+
+  /// Obtiene todos los productos asignados al departamento, incluidos los inactivos.
+  Future<List<ProductoDepartamentoResumen>> obtenerProductosDeDepartamento(int idDepartamento) async {
+    if (_db.isCloudOnlyMode) {
+      final res = await _db.supabase
+          .from('tbl_productos')
+          .select('codigo_barras, descripcion')
+          .eq('id_departamento', idDepartamento)
+          .order('descripcion', ascending: true);
+      return (res as List)
+          .map((r) => ProductoDepartamentoResumen.fromMap(r as Map<String, dynamic>))
+          .toList();
+    }
+
+    final res = await _db.query(
+      '''SELECT codigo_barras, descripcion FROM tbl_productos
+         WHERE id_departamento = @id
+         ORDER BY descripcion ASC''',
+      params: {'id': idDepartamento},
+    );
+    return res.map((r) => ProductoDepartamentoResumen.fromMap(r.toColumnMap())).toList();
   }
 
   /// Crea un departamento nuevo.
@@ -115,31 +157,145 @@ class CatalogosRepository {
     );
   }
 
-  /// Eliminación lógica de un departamento.
-  Future<void> eliminarDepartamento(int idDepartamento) async {
+  /// Reasigna sus productos a "Sin Departamento" y da de baja el departamento.
+  Future<int> eliminarDepartamento(int idDepartamento) async {
     final now = DateTime.now().toIso8601String();
 
     if (_db.isCloudOnlyMode) {
+      final idSinDepartamento = await _obtenerOCrearIdSinDepartamento();
+      if (idDepartamento == idSinDepartamento) {
+        throw StateError('El departamento "Sin Departamento" no se puede eliminar.');
+      }
+
+      final productos = await _db.supabase
+          .from('tbl_productos')
+          .select('id_producto')
+          .eq('id_departamento', idDepartamento);
+      final cantidadProductos = (productos as List).length;
+      if (cantidadProductos > 0) {
+        await _db.supabase.from('tbl_productos').update({
+          'id_departamento': idSinDepartamento,
+          'fecha_actualizacion': now,
+          'sincronizado': true,
+          'terminal_origen': _db.terminalId,
+        }).eq('id_departamento', idDepartamento);
+      }
       await _db.supabase.from('tbl_departamentos').update({
         'estatus': 'Inactivo',
         'fecha_actualizacion': now,
       }).eq('id_departamento', idDepartamento);
-      return;
+      return cantidadProductos;
     }
 
-    await _db.query(
-      '''UPDATE tbl_departamentos SET
-         estatus = 'Inactivo',
-         fecha_actualizacion = @now,
-         sincronizado = FALSE,
-         terminal_origen = @terminal
-         WHERE id_departamento = @id''',
-      params: {
-        'now': now,
-        'terminal': _db.terminalId,
-        'id': idDepartamento,
-      },
+    return _db.transaction((tx) async {
+      final departamentoSinResult = await tx.execute(
+        Sql.named('''SELECT id_departamento FROM tbl_departamentos
+                     WHERE LOWER(TRIM(nombre_departamento)) = LOWER(@nombre)
+                       AND estatus::text = 'Activo'
+                     ORDER BY id_departamento LIMIT 1'''),
+        parameters: {'nombre': 'Sin Departamento'},
+      );
+      final idSinDepartamento = departamentoSinResult.isNotEmpty
+          ? parseIntSafe(departamentoSinResult.first.toColumnMap()['id_departamento'])
+          : parseIntSafe((await tx.execute(
+              Sql.named('''INSERT INTO tbl_departamentos
+                           (nombre_departamento, estatus, fecha_registro, fecha_actualizacion,
+                            sincronizado, terminal_origen)
+                           VALUES (@nombre, 'Activo', @now, @now, FALSE, @terminal)
+                           RETURNING id_departamento'''),
+              parameters: {
+                'nombre': 'Sin Departamento',
+                'now': now,
+                'terminal': _db.terminalId,
+              },
+            )).first.toColumnMap()['id_departamento']);
+
+      if (idDepartamento == idSinDepartamento) {
+        throw StateError('El departamento "Sin Departamento" no se puede eliminar.');
+      }
+
+      final productos = await tx.execute(
+        Sql.named('SELECT COUNT(*) AS cantidad FROM tbl_productos WHERE id_departamento = @id'),
+        parameters: {'id': idDepartamento},
+      );
+      final cantidadProductos = parseIntSafe(productos.first.toColumnMap()['cantidad']);
+      if (cantidadProductos > 0) {
+        await tx.execute(
+          Sql.named('''UPDATE tbl_productos SET
+                       id_departamento = @idSinDepartamento,
+                       fecha_actualizacion = @now,
+                       sincronizado = FALSE,
+                       terminal_origen = @terminal
+                       WHERE id_departamento = @id'''),
+          parameters: {
+            'idSinDepartamento': idSinDepartamento,
+            'now': now,
+            'terminal': _db.terminalId,
+            'id': idDepartamento,
+          },
+        );
+      }
+      await tx.execute(
+        Sql.named('''UPDATE tbl_departamentos SET
+                     estatus = 'Inactivo',
+                     fecha_actualizacion = @now,
+                     sincronizado = FALSE,
+                     terminal_origen = @terminal
+                     WHERE id_departamento = @id'''),
+        parameters: {
+          'now': now,
+          'terminal': _db.terminalId,
+          'id': idDepartamento,
+        },
+      );
+      return cantidadProductos;
+    });
+  }
+
+  Future<int> _obtenerOCrearIdSinDepartamento() async {
+    if (_db.isCloudOnlyMode) {
+      final existente = await _db.supabase
+          .from('tbl_departamentos')
+          .select('id_departamento')
+          .ilike('nombre_departamento', 'Sin Departamento')
+          .eq('estatus', 'Activo')
+          .order('id_departamento')
+          .limit(1)
+          .maybeSingle();
+      if (existente != null) return parseIntSafe(existente['id_departamento']);
+
+      final now = DateTime.now().toIso8601String();
+      final nuevo = await _db.supabase.from('tbl_departamentos').insert({
+        'nombre_departamento': 'Sin Departamento',
+        'estatus': 'Activo',
+        'fecha_registro': now,
+        'fecha_actualizacion': now,
+        'sincronizado': true,
+        'terminal_origen': _db.terminalId,
+      }).select('id_departamento').single();
+      return parseIntSafe(nuevo['id_departamento']);
+    }
+
+    final existente = await _db.query(
+      '''SELECT id_departamento FROM tbl_departamentos
+         WHERE LOWER(TRIM(nombre_departamento)) = LOWER(@nombre)
+           AND estatus::text = 'Activo'
+         ORDER BY id_departamento LIMIT 1''',
+      params: {'nombre': 'Sin Departamento'},
     );
+    if (existente.isNotEmpty) {
+      return parseIntSafe(existente.first.toColumnMap()['id_departamento']);
+    }
+
+    final now = DateTime.now().toIso8601String();
+    final nuevo = await _db.query(
+      '''INSERT INTO tbl_departamentos
+         (nombre_departamento, estatus, fecha_registro, fecha_actualizacion, sincronizado, terminal_origen)
+         VALUES ('Sin Departamento', 'Activo', @now, @now, FALSE, @terminal)
+         RETURNING id_departamento''',
+      params: {'now': now, 'terminal': _db.terminalId},
+    );
+    return parseIntSafe(nuevo.first.toColumnMap()['id_departamento']);
   }
 
   // ---------------------------------------------------------------------------

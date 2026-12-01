@@ -29,6 +29,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   String _moduloSeleccionado = 'Ventas';
+  bool _corteExpandido = false;
   final FocusNode _focusNode = FocusNode();
 
   @override
@@ -314,6 +315,11 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const Spacer(),
 
+          if (CortesCajaRepository.instance.corteActivo != null) ...[
+            _buildBadgeTurno(CortesCajaRepository.instance.corteActivo!),
+            const SizedBox(width: 10),
+          ],
+
           // Indicador de usuario: "[userType]" (Usuario / Administrador)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -434,60 +440,45 @@ class _HomeScreenState extends State<HomeScreen> {
                     colorIcono: AppColors.reportesIcon,
                   ),
 
-                  const SizedBox(width: 16),
-
-                  // Saludo dinámico (Buenos días / tardes / noches)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFFD1D5DB)),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Colors.black12,
-                          blurRadius: 3,
-                          offset: Offset(0, 1),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          _obtenerIconoSaludo(),
-                          size: 16,
-                          color: AppColors.accent,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          _obtenerSaludo(),
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (CortesCajaRepository.instance.corteActivo != null) ...[
-                    const SizedBox(width: 10),
-                    _buildBadgeTurno(CortesCajaRepository.instance.corteActivo!),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: _abrirMovimientoCaja,
-                      icon: const Icon(Icons.swap_vert_rounded, size: 16),
-                      label: const Text('Mov. Caja', style: TextStyle(fontSize: 12)),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                    ),
-                  ],
                 ],
               ),
+            ),
+          ),
+          const SizedBox(width: 12),
+
+          // Saludo dinámico junto al botón de salida
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: const Color(0xFFD1D5DB)),
+              boxShadow: const [
+                BoxShadow(
+                  color: Colors.black12,
+                  blurRadius: 3,
+                  offset: Offset(0, 1),
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  _obtenerIconoSaludo(),
+                  size: 16,
+                  color: AppColors.accent,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  _obtenerSaludo(),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(width: 12),
@@ -659,28 +650,64 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildBadgeTurno(CorteCaja corte) {
     final hora = '${corte.fechaApertura.hour.toString().padLeft(2, '0')}:${corte.fechaApertura.minute.toString().padLeft(2, '0')}';
     final cajero = corte.nombreUsuario ?? _usuarioActivo.nombreCompleto;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppColors.primary.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.point_of_sale, size: 15, color: AppColors.primary),
-          const SizedBox(width: 6),
-          Text(
-            'Corte #${corte.idCorte} • $cajero • $hora • Fondo: \$${corte.fondoInicial.toStringAsFixed(2)}',
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppColors.primary,
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          alignment: Alignment.centerRight,
+          curve: Curves.easeInOut,
+          child: _corteExpandido
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '$cajero • $hora • Fondo: \$${corte.fondoInicial.toStringAsFixed(2)}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textOnPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: _abrirMovimientoCaja,
+                      icon: const Icon(Icons.swap_vert_rounded, size: 16),
+                      label: const Text('Mov. Caja', style: TextStyle(fontSize: 12)),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.textOnPrimary,
+                        side: BorderSide(color: Colors.white.withAlpha(150)),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                )
+              : const SizedBox.shrink(),
+        ),
+        InkWell(
+          onTap: () => setState(() => _corteExpandido = !_corteExpandido),
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white.withAlpha(35),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Colors.white.withAlpha(90)),
+            ),
+            child: Text(
+              'Corte #${corte.idCorte}',
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textOnPrimary,
+              ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

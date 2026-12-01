@@ -128,6 +128,25 @@ class ProductosRepository {
     return Producto.fromMap(result.first.toColumnMap());
   }
 
+  /// Indica si el código ya está registrado, incluso en productos dados de baja.
+  Future<bool> existeCodigoBarras(String codigoBarras) async {
+    if (_db.isCloudOnlyMode) {
+      final resultado = await _db.supabase
+          .from('tbl_productos')
+          .select('id_producto')
+          .eq('codigo_barras', codigoBarras.trim())
+          .limit(1)
+          .maybeSingle();
+      return resultado != null;
+    }
+
+    final resultado = await _db.query(
+      'SELECT 1 FROM tbl_productos WHERE codigo_barras = @codigo LIMIT 1',
+      params: {'codigo': codigoBarras.trim()},
+    );
+    return resultado.isNotEmpty;
+  }
+
   /// Obtiene los productos activos cuyos IDs se encuentran en [ids].
   Future<List<Producto>> obtenerPorIds(List<int> ids) async {
     final unicos = ids.where((id) => id > 0).toSet().toList();

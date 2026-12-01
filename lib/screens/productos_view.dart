@@ -362,6 +362,18 @@ class _FormularioProductoState extends State<_FormularioProducto> {
     setState(() => _guardando = true);
     try {
       if (widget.producto == null) {
+        if (await ProductosRepository.instance.existeCodigoBarras(codigo)) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Ya existe un producto con ese código de barras.'),
+                backgroundColor: AppColors.error,
+              ),
+            );
+          }
+          return;
+        }
+
         // CREAR
         await ProductosRepository.instance.crear(
           codigoBarras: codigo,
@@ -1220,25 +1232,128 @@ class _PestanaDepartamentosState extends State<_PestanaDepartamentos> {
   }
 
   Future<void> _eliminarDepartamento(Departamento d) async {
+    late final List<ProductoDepartamentoResumen> productos;
+    try {
+      productos = await CatalogosRepository.instance.obtenerProductosDeDepartamento(d.idDepartamento);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error al consultar los productos del departamento: $e'), backgroundColor: AppColors.error),
+        );
+      }
+      return;
+    }
+
+    if (!mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Eliminar Departamento'),
-        content: Text('¿Deseas dar de baja el departamento "${d.nombreDepartamento}"?'),
+        title: const Text('Confirmar inactivación'),
+        content: SizedBox(
+          width: 440,
+          height: 380,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Al inactivar "${d.nombreDepartamento}", ${productos.length} productos serán asignados a "Sin Departamento".',
+              ),
+              const SizedBox(height: 12),
+              if (productos.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                  child: Row(
+                    children: const [
+                      Expanded(
+                        flex: 2,
+                        child: Text(
+                          'Código',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      SizedBox(width: 12),
+                      Expanded(
+                        flex: 3,
+                        child: Text(
+                          'Producto',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: productos.isEmpty
+                    ? const Center(child: Text('No hay productos asignados.'))
+                    : ListView.separated(
+                        itemCount: productos.length,
+                        separatorBuilder: (context, index) => const SizedBox(height: 8),
+                        itemBuilder: (context, index) {
+                          final producto = productos[index];
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F5F9),
+                              border: Border.all(color: const Color(0xFFE2E8F0)),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  flex: 2,
+                                  child: Text(
+                                    producto.codigoBarras,
+                                    style: const TextStyle(fontFamily: 'monospace'),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  flex: 3,
+                                  child: Text(
+                                    producto.descripcion,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: Colors.white),
-            child: const Text('Eliminar'),
+            child: const Text('Inactivar departamento'),
           ),
         ],
       ),
     );
 
     if (ok == true) {
-      await CatalogosRepository.instance.eliminarDepartamento(d.idDepartamento);
-      widget.onDepartamentosCambiados();
+      try {
+        final cantidadProductos = await CatalogosRepository.instance.eliminarDepartamento(d.idDepartamento);
+        widget.onDepartamentosCambiados();
+        if (mounted) {
+          final mensaje = cantidadProductos > 0
+              ? '$cantidadProductos productos han sido revocados de su departamento y asignados a "Sin Departamento". Asígnalos en PRODUCTOS.'
+              : 'Departamento eliminado; no tenía productos asignados.';
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(mensaje), backgroundColor: Colors.green.shade700),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Error al eliminar departamento: $e'), backgroundColor: AppColors.error),
+          );
+        }
+      }
     }
   }
 
@@ -1317,6 +1432,7 @@ class _PestanaDepartamentosState extends State<_PestanaDepartamentos> {
                     ),
                   ],
                   rows: widget.departamentos.map((d) {
+                    final esSinDepartamento = d.nombreDepartamento.trim().toLowerCase() == 'sin departamento';
                     return DataRow(
                       cells: [
                         DataCell(Text('#${d.idDepartamento}')),
@@ -1325,21 +1441,23 @@ class _PestanaDepartamentosState extends State<_PestanaDepartamentos> {
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit_outlined, size: 18, color: AppColors.primary),
-                                tooltip: 'Editar',
-                                onPressed: () {
-                                  setState(() {
-                                    _departamentoEnEdicion = d;
-                                    _nombreCtrl.text = d.nombreDepartamento;
-                                  });
-                                },
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.error),
-                                tooltip: 'Eliminar',
-                                onPressed: () => _eliminarDepartamento(d),
-                              ),
+                              if (!esSinDepartamento) ...[
+                                IconButton(
+                                  icon: const Icon(Icons.edit_outlined, size: 18, color: AppColors.primary),
+                                  tooltip: 'Editar',
+                                  onPressed: () {
+                                    setState(() {
+                                      _departamentoEnEdicion = d;
+                                      _nombreCtrl.text = d.nombreDepartamento;
+                                    });
+                                  },
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.error),
+                                  tooltip: 'Eliminar',
+                                  onPressed: () => _eliminarDepartamento(d),
+                                ),
+                              ],
                             ],
                           ),
                         ),
