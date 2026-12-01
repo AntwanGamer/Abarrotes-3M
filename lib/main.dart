@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'app_theme.dart';
 import 'screens/login_screen.dart';
@@ -7,9 +8,15 @@ import 'services/backup_service.dart';
 import 'services/config_env.dart';
 import 'services/database_service.dart';
 import 'services/sync_service.dart';
+import 'services/ventana_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // 0. Ventana en pantalla completa real (Windows) y atajo global Alt + Enter
+  //    para alternar con ventana normal. F11 no se usa: es Mayoreo en Ventas.
+  await VentanaService.instance.inicializar();
+  HardwareKeyboard.instance.addHandler(VentanaService.instance.manejarTecla);
 
   // 1. Cargar variables de entorno desde el .env en disco (H15): junto al
   //    ejecutable, en %APPDATA%\Abarrotes3M o en el directorio actual.

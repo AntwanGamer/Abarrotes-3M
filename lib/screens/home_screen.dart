@@ -7,6 +7,7 @@ import '../models/usuario_db.dart';
 import '../repositories/auth_repository.dart';
 import '../repositories/cortes_caja_repository.dart';
 import '../services/database_service.dart';
+import '../services/ventana_service.dart';
 import 'login_screen.dart';
 import 'productos_view.dart';
 import 'ventas_view.dart';
@@ -589,6 +590,26 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(width: 12),
+
+          // Alternar pantalla completa / ventana normal (también Alt + Enter)
+          if (VentanaService.instance.disponible) ...[
+            ValueListenableBuilder<bool>(
+              valueListenable: VentanaService.instance.pantallaCompleta,
+              builder: (context, completa, _) => IconButton(
+                onPressed: VentanaService.instance.alternar,
+                tooltip: completa
+                    ? 'Salir de pantalla completa [Alt+Enter]'
+                    : 'Pantalla completa [Alt+Enter]',
+                icon: Icon(
+                  completa ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+                  size: 20,
+                  color: AppColors.textSecondary,
+                ),
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+            const SizedBox(width: 6),
+          ],
 
           // Botón Salir (estilo eleventa a la derecha de la barra)
           InkWell(

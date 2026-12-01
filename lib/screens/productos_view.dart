@@ -12,6 +12,7 @@ import '../repositories/catalogos_repository.dart';
 import '../repositories/productos_repository.dart';
 import '../services/product_export_service.dart';
 import '../services/product_import_parser.dart';
+import '../utils/precios.dart';
 
 /// Vista del módulo de Productos (estilo Eleventa).
 /// Incluye las 8 sub-pestañas conectadas a PostgreSQL local (Offline-First).
@@ -236,10 +237,7 @@ class _FormularioProductoState extends State<_FormularioProducto> {
       _descCtrl.text = p.descripcion;
       _costoCtrl.text = p.precioCosto.toStringAsFixed(2);
       _ventaCtrl.text = p.precioVenta.toStringAsFixed(2);
-      if (p.precioCosto > 0) {
-        final g = ((p.precioVenta - p.precioCosto) / p.precioCosto) * 100;
-        _gananciaCtrl.text = g.toStringAsFixed(2);
-      }
+      _gananciaCtrl.text = gananciaDesdeTextos(_costoCtrl.text, _ventaCtrl.text) ?? gananciaPorDefectoTexto;
       _mayoreoCtrl.text = (p.precioMayoreo ?? 0.0).toStringAsFixed(2);
       _cantMayoreoCtrl.text = (p.cantidadMayoreo ?? 0.0).toStringAsFixed(0);
       _existenciaCtrl.text = p.existencia.toStringAsFixed(3);
@@ -251,6 +249,7 @@ class _FormularioProductoState extends State<_FormularioProducto> {
       _aplicaIva = p.aplicaIva;
       _tasaIvaCtrl.text = p.tasaIva.toStringAsFixed(2);
     } else {
+      _gananciaCtrl.text = gananciaPorDefectoTexto;
       if (widget.departamentos.isNotEmpty) {
         _idDepartamento = widget.departamentos.first.idDepartamento;
       }
@@ -305,7 +304,7 @@ class _FormularioProductoState extends State<_FormularioProducto> {
     _codigoCtrl.clear();
     _descCtrl.clear();
     _costoCtrl.clear();
-    _gananciaCtrl.clear();
+    _gananciaCtrl.text = gananciaPorDefectoTexto;
     _ventaCtrl.clear();
     _mayoreoCtrl.clear();
     _cantMayoreoCtrl.clear();
@@ -322,19 +321,25 @@ class _FormularioProductoState extends State<_FormularioProducto> {
     _focusCodigo.requestFocus();
   }
 
+  /// Costo o Ganancia cambiaron → recalcula Precio Venta (ganancia vacía = 20 %).
+  /// Se asigna `.text` por código, que no dispara `onChanged`: no hay bucles.
   void _calcularVenta() {
-    final c = double.tryParse(_costoCtrl.text) ?? 0.0;
-    final g = double.tryParse(_gananciaCtrl.text) ?? 0.0;
-    if (c >= 0) {
-      _ventaCtrl.text = (c * (1 + (g / 100))).toStringAsFixed(2);
-    }
+    final venta = precioVentaDesdeTextos(_costoCtrl.text, _gananciaCtrl.text);
+    if (venta != null) _ventaCtrl.text = venta;
   }
 
+  /// Precio Venta cambió a mano → recalcula Ganancia (sólo si el costo es mayor a 0).
   void _calcularGanancia() {
-    final c = double.tryParse(_costoCtrl.text) ?? 0.0;
-    final v = double.tryParse(_ventaCtrl.text) ?? 0.0;
-    if (c > 0 && v >= c) {
-      _gananciaCtrl.text = (((v - c) / c) * 100).toStringAsFixed(2);
+    final g = gananciaDesdeTextos(_costoCtrl.text, _ventaCtrl.text);
+    if (g != null) _gananciaCtrl.text = g;
+  }
+
+  /// Después de Tipo de venta: a Existencia si usa inventario; si no, al botón Guardar.
+  void _despuesDeTipoVenta() {
+    if (_usaInventario) {
+      _focusExistencia.requestFocus();
+    } else {
+      _focusGuardar.requestFocus();
     }
   }
 
@@ -488,13 +493,100 @@ class _FormularioProductoState extends State<_FormularioProducto> {
                         controller: _descCtrl,
                         focusNode: _focusDesc,
                         decoration: const InputDecoration(hintText: 'Ej. Coca Cola 600ml Desechable', border: OutlineInputBorder(), isDense: true),
-                        onSubmitted: (_) => _focusDepto.requestFocus(),
+                        onSubmitted: (_) => _focusCosto.requestFocus(),
                       ),
                     ),
                   ),
                   const SizedBox(height: 14),
 
-                  // 3. Departamento (Navegable 100% con teclado: Flecha Arriba / Flecha Abajo y Enter)
+                  // 3. Costo y Ganancia (Enter avanza al siguiente)
+                  _buildFila(
+                    'Precio Costo',
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 140,
+                          child: TextField(
+                            controller: _costoCtrl,
+                            focusNode: _focusCosto,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: const InputDecoration(prefixText: '\$ ', hintText: '0.00', border: OutlineInputBorder(), isDense: true),
+                            onChanged: (_) => _calcularVenta(),
+                            onSubmitted: (_) => _focusGanancia.requestFocus(),
+                          ),
+                        ),
+                        const SizedBox(width: 20),
+                        const Text('Ganancia:', style: TextStyle(fontWeight: FontWeight.bold)),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 100,
+                          child: TextField(
+                            controller: _gananciaCtrl,
+                            focusNode: _focusGanancia,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: const InputDecoration(suffixText: '%', hintText: '20.00', border: OutlineInputBorder(), isDense: true),
+                            onChanged: (_) => _calcularVenta(),
+                            onSubmitted: (_) => _focusVenta.requestFocus(),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // 4. Precio Venta
+                  _buildFila(
+                    'Precio Venta *',
+                    SizedBox(
+                      width: 140,
+                      child: TextField(
+                        controller: _ventaCtrl,
+                        focusNode: _focusVenta,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(prefixText: '\$ ', hintText: '0.00', border: OutlineInputBorder(), isDense: true),
+                        onChanged: (_) => _calcularGanancia(),
+                        onSubmitted: (_) => _focusMayoreo.requestFocus(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // 5. Mayoreo (Enter: Precio Mayoreo → A partir de → Departamento)
+                  _buildFila(
+                    'Precio Mayoreo',
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 140,
+                          child: TextField(
+                            controller: _mayoreoCtrl,
+                            focusNode: _focusMayoreo,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: const InputDecoration(prefixText: '\$ ', hintText: '0.00', border: OutlineInputBorder(), isDense: true),
+                            onSubmitted: (_) => _focusCantMayoreo.requestFocus(),
+                          ),
+                        ),
+                        const SizedBox(width: 20),
+                        const Text('A partir de:', style: TextStyle(fontWeight: FontWeight.bold)),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 100,
+                          child: TextField(
+                            controller: _cantMayoreoCtrl,
+                            focusNode: _focusCantMayoreo,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: const InputDecoration(hintText: 'Cant.', border: OutlineInputBorder(), isDense: true),
+                            onSubmitted: (_) => _focusDepto.requestFocus(),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // 6. Departamento (Navegable 100% con teclado: Flecha Arriba / Flecha Abajo y Enter)
                   _buildFila(
                     'Departamento',
                     Focus(
@@ -502,7 +594,9 @@ class _FormularioProductoState extends State<_FormularioProducto> {
                       onKeyEvent: (node, event) {
                         if (event is! KeyDownEvent) return KeyEventResult.ignored;
 
-                        if (event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.tab) {
+                        if (event.logicalKey == LogicalKeyboardKey.enter ||
+                            event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                            event.logicalKey == LogicalKeyboardKey.tab) {
                           _focusTipoVenta.requestFocus();
                           return KeyEventResult.handled;
                         }
@@ -550,7 +644,7 @@ class _FormularioProductoState extends State<_FormularioProducto> {
                   ),
                   const SizedBox(height: 14),
 
-                  // 4. Tipo de venta (Navegable con Flechas Izq/Der y Enter para continuar)
+                  // 7. Tipo de venta (Flechas Izq/Der; Enter pasa a Existencia, o a Guardar si no usa inventario)
                   _buildFila(
                     'Tipo de venta',
                     Focus(
@@ -558,8 +652,10 @@ class _FormularioProductoState extends State<_FormularioProducto> {
                       onKeyEvent: (node, event) {
                         if (event is! KeyDownEvent) return KeyEventResult.ignored;
 
-                        if (event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.tab) {
-                          _focusCosto.requestFocus();
+                        if (event.logicalKey == LogicalKeyboardKey.enter ||
+                            event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                            event.logicalKey == LogicalKeyboardKey.tab) {
+                          _despuesDeTipoVenta();
                           return KeyEventResult.handled;
                         }
 
@@ -586,7 +682,7 @@ class _FormularioProductoState extends State<_FormularioProducto> {
                               groupValue: _tipoVenta,
                               onChanged: (v) {
                                 setState(() => _tipoVenta = v!);
-                                _focusCosto.requestFocus();
+                                _despuesDeTipoVenta();
                               },
                             ),
                             const Text('Por Unidad/Pza [←]'),
@@ -596,100 +692,13 @@ class _FormularioProductoState extends State<_FormularioProducto> {
                               groupValue: _tipoVenta,
                               onChanged: (v) {
                                 setState(() => _tipoVenta = v!);
-                                _focusCosto.requestFocus();
+                                _despuesDeTipoVenta();
                               },
                             ),
                             const Text('A Granel [→]'),
                           ],
                         ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-
-                  // 5. Costo y Ganancia (Enter avanza al siguiente)
-                  _buildFila(
-                    'Precio Costo',
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: 140,
-                          child: TextField(
-                            controller: _costoCtrl,
-                            focusNode: _focusCosto,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: const InputDecoration(prefixText: '\$ ', hintText: '0.00', border: OutlineInputBorder(), isDense: true),
-                            onChanged: (_) => _calcularVenta(),
-                            onSubmitted: (_) => _focusVenta.requestFocus(),
-                          ),
-                        ),
-                        const SizedBox(width: 20),
-                        const Text('Ganancia:', style: TextStyle(fontWeight: FontWeight.bold)),
-                        const SizedBox(width: 8),
-                        SizedBox(
-                          width: 100,
-                          child: TextField(
-                            controller: _gananciaCtrl,
-                            focusNode: _focusGanancia,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: const InputDecoration(suffixText: '%', hintText: '20.00', border: OutlineInputBorder(), isDense: true),
-                            onChanged: (_) => _calcularVenta(),
-                            onSubmitted: (_) => _focusVenta.requestFocus(),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-
-                  // 6. Precio Venta
-                  _buildFila(
-                    'Precio Venta *',
-                    SizedBox(
-                      width: 140,
-                      child: TextField(
-                        controller: _ventaCtrl,
-                        focusNode: _focusVenta,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(prefixText: '\$ ', hintText: '0.00', border: OutlineInputBorder(), isDense: true),
-                        onChanged: (_) => _calcularGanancia(),
-                        onSubmitted: (_) => _focusMayoreo.requestFocus(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-
-                  // 7. Mayoreo
-                  _buildFila(
-                    'Precio Mayoreo',
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: 140,
-                          child: TextField(
-                            controller: _mayoreoCtrl,
-                            focusNode: _focusMayoreo,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: const InputDecoration(prefixText: '\$ ', hintText: '0.00', border: OutlineInputBorder(), isDense: true),
-                            onSubmitted: (_) => _focusCantMayoreo.requestFocus(),
-                          ),
-                        ),
-                        const SizedBox(width: 20),
-                        const Text('A partir de:', style: TextStyle(fontWeight: FontWeight.bold)),
-                        const SizedBox(width: 8),
-                        SizedBox(
-                          width: 100,
-                          child: TextField(
-                            controller: _cantMayoreoCtrl,
-                            focusNode: _focusCantMayoreo,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: const InputDecoration(hintText: 'Cant.', border: OutlineInputBorder(), isDense: true),
-                            onSubmitted: (_) => _focusUsaInv.requestFocus(),
-                          ),
-                        ),
-                      ],
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -772,7 +781,10 @@ class _FormularioProductoState extends State<_FormularioProducto> {
                                     focusNode: _focusMax,
                                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                     decoration: const InputDecoration(hintText: '0', border: OutlineInputBorder(), isDense: true),
-                                    onSubmitted: (_) => _focusAplicaIva.requestFocus(),
+                                    // Máximo es el último campo: Enter guarda directamente.
+                                    onSubmitted: (_) {
+                                      if (!_guardando) _guardar();
+                                    },
                                   ),
                                 ),
                               ],

@@ -33,6 +33,7 @@ dependencies:
   ffi: ^2.2.0
   image: ^4.3.0
   flutter_libserialport: ^0.6.0
+  window_manager: ^0.5.1
 
 dev_dependencies:
   flutter_test:

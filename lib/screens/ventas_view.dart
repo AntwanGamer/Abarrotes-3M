@@ -23,6 +23,7 @@ import '../services/dispositivos/bascula_service.dart';
 import '../services/dispositivos/cajon_service.dart';
 import '../services/dispositivos/config_dispositivos.dart';
 import '../services/dispositivos/impresora_service.dart';
+import '../widgets/dialogo_peso_granel.dart';
 import '../widgets/ticket_dialog.dart';
 
 export '../controllers/ventas_controller.dart' show ItemVenta, TicketVenta;
@@ -254,16 +255,14 @@ class _VentasViewState extends State<VentasView> {
       // Buscar producto en la base de datos local
       final prod = await ProductosRepository.instance.buscarPorCodigo(codigo);
       if (prod != null) {
-        _controller.agregarProducto(prod);
         _codigoController.clear();
-        _codigoFocusNode.requestFocus();
+        await _agregarAlTicket(prod);
       } else {
         // Intentar buscar por descripción si coincide
         final porDesc = await ProductosRepository.instance.buscarPorDescripcion(codigo);
         if (porDesc.isNotEmpty) {
-          _controller.agregarProducto(porDesc.first);
           _codigoController.clear();
-          _codigoFocusNode.requestFocus();
+          await _agregarAlTicket(porDesc.first);
         } else {
           _mostrarMensaje('Producto no encontrado ($codigo)', esError: true);
           _codigoController.selection = TextSelection(
@@ -401,13 +400,31 @@ class _VentasViewState extends State<VentasView> {
     if (mounted) _codigoFocusNode.requestFocus();
   }
 
+  /// Agrega [p] al ticket activo. Los productos a granel piden primero el
+  /// peso/cantidad ([DialogoPesoGranel]); al terminar, el foco regresa al código.
+  Future<void> _agregarAlTicket(Producto p) async {
+    if (DialogoPesoGranel.esGranel(p)) {
+      final cantidad = await DialogoPesoGranel.mostrar(context, p);
+      if (cantidad != null && cantidad > 0) {
+        _controller.agregarProducto(p, cantidad: cantidad);
+      }
+    } else {
+      _controller.agregarProducto(p);
+    }
+    if (mounted) _codigoFocusNode.requestFocus();
+  }
+
   Future<void> _abrirBuscarProducto() async {
-    await showDialog(
+    final elegido = await showDialog<Producto>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => const _DialogoBuscarProducto(),
     );
-    if (mounted) _codigoFocusNode.requestFocus();
+    if (elegido != null && mounted) {
+      await _agregarAlTicket(elegido);
+    } else if (mounted) {
+      _codigoFocusNode.requestFocus();
+    }
   }
 
   void _alternarMayoreo() {
@@ -449,12 +466,16 @@ class _VentasViewState extends State<VentasView> {
   }
 
   Future<void> _abrirVerificador() async {
-    await showDialog(
+    final elegido = await showDialog<Producto>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => const _DialogoVerificadorPrecios(),
     );
-    if (mounted) _codigoFocusNode.requestFocus();
+    if (elegido != null && mounted) {
+      await _agregarAlTicket(elegido);
+    } else if (mounted) {
+      _codigoFocusNode.requestFocus();
+    }
   }
 
   Future<void> _abrirCambiarTicket() async {
@@ -1872,8 +1893,8 @@ class _DialogoBuscarProductoState extends State<_DialogoBuscarProducto> {
 
   void _confirmar() {
     if (_resultados.isNotEmpty && _seleccionado < _resultados.length) {
-      VentasController.instance.agregarProducto(_resultados[_seleccionado]);
-      Navigator.pop(context);
+      // Quien abrió el buscador agrega el producto (pide el peso si es a granel).
+      Navigator.pop(context, _resultados[_seleccionado]);
     }
   }
 
@@ -2146,8 +2167,8 @@ class _DialogoVerificadorPreciosState extends State<_DialogoVerificadorPrecios> 
 
   void _agregarYSalir() {
     if (_producto != null) {
-      VentasController.instance.agregarProducto(_producto!);
-      Navigator.pop(context);
+      // Quien abrió el verificador agrega el producto (pide el peso si es a granel).
+      Navigator.pop(context, _producto);
     }
   }
 
