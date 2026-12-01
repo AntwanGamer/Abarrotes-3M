@@ -1,3 +1,11 @@
+-- ############################################################################
+-- ARCHIVO HISTÓRICO — NO EJECUTAR.
+-- Esta migración corresponde a un esquema anterior (7 tablas y nombres viejos).
+-- NO corresponde al esquema vigente de 14 tablas de Abarrotes 3M y no debe
+-- ejecutarse ni en PostgreSQL local ni en Supabase. Se conserva sólo como
+-- referencia histórica (H16).
+-- ############################################################################
+
 -- ============================================================================
 -- MIGRACIÓN: Columnas de Sincronización Offline-First (Esquema Granular)
 -- Archivo: migration_offline_sync.sql

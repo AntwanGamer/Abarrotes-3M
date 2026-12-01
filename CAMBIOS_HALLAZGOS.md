@@ -18,8 +18,8 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 | H13 | Resuelto | `ffca336` |
 | H06 | Resuelto | `2f1cb21` |
 | H12 | Resuelto | `873ee0c` |
-| H15 | Resuelto | ver `git log --grep "fix(H15)"` |
-| H16 | Pendiente | |
+| H15 | Resuelto | `7a194bf` |
+| H16 | Resuelto | ver `git log --grep "fix(H16)"` |
 | H03 | Pendiente (requiere confirmación antes de agregar dependencias nativas) | |
 
 ## Línea base de pruebas (antes de cualquier cambio)
@@ -295,6 +295,25 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 
 ---
 
+## H16 — Código sin uso
+
+**Verificación previa:** búsqueda de imports (`import`/`export` relativos y `package:abarrotes3m/...`) en `lib/` y `test/`: ninguno de los archivos borrados se importa, salvo entre ellos (`turnos_repository.dart` → `turno.dart`, `inventario_service.dart` → `item_inventario.dart`).
+
+**Cambio:**
+- Borrados:
+  - `lib/repositories/turnos_repository.dart` y `lib/models/turno.dart` (usaban `tbl_turnos`, que no existe; el flujo vigente es `CortesCajaRepository`);
+  - `lib/services/inventario_service.dart` y `lib/models/item_inventario.dart` (lista de prueba en memoria);
+  - `lib/models/categoria.dart`, `lib/models/cliente.dart`, `lib/models/usuario.dart`, `lib/models/inventario.dart` y `lib/models/pago_venta.dart` (nadie los importaba; los modelos vigentes son `cliente_db.dart`, `usuario_db.dart`, etc.).
+- **`lib/screens/facturas_view.dart` no se tocó**: no está enlazada desde ninguna pantalla; queda pendiente la decisión del equipo (ver notas).
+- `README.md`: se reemplazó la plantilla de Flutter por una descripción del sistema, cómo preparar `.env` (y dónde se busca, H15), `flutter pub get`, `flutter run -d windows`, `flutter analyze`/`flutter test` y `flutter build windows --release`.
+- `sql/migration_offline_sync.sql` → `sql/historico/migration_offline_sync.sql`, con un encabezado que indica que es histórica, que no corresponde al esquema vigente de 14 tablas y que no debe ejecutarse.
+
+**Pruebas:** no aplica prueba nueva (sólo se borró código sin uso).
+
+**Verificación:** `flutter analyze` sin errores (51 avisos, sin cambios); `flutter test`: 87 pasan, los mismos 6 fallos previos.
+
+---
+
 ## Notas para el equipo (fuera del código)
 
 ### H08 — Secuencia local del Kardex (no se ejecutó)
@@ -309,7 +328,7 @@ Ejecutarlo también en Supabase si hubo restauraciones hacia la nube.
 
 ### H15 — `.env` en la instalación
 El `.env` ya **no viaja dentro del ejecutable**. Al instalar o actualizar una caja, copiar el `.env` aparte a uno de estos lugares (se usa el primero que exista):
-1. la carpeta del ejecutable: `build\windowsdunner\Release\.env` (o la carpeta donde se instale `abarrotes3m.exe`);
+1. la carpeta del ejecutable: `build\windows\x64\runner\Release\.env` (o la carpeta donde se instale `abarrotes3m.exe`);
 2. `%APPDATA%\Abarrotes3M\.env` (recomendado: no se pierde al reemplazar la carpeta `Release`).
 
 Cambiar una credencial ya no obliga a recompilar: basta con editar ese archivo y reiniciar el programa. Conviene limitar los permisos de lectura del archivo al usuario de Windows de la caja. Si no se encuentra ningún `.env`, el programa arranca con los valores por defecto y lo registra en el log.
@@ -320,4 +339,11 @@ Cada caja debe tener un `TERMINAL_ID` distinto en sus primeros 11 caracteres (el
 ### H13 — Permisos después de instalar
 Revisar en Configuración > Usuarios los permisos de cada usuario: quien sólo tenga `punto_venta` dejará de ver Clientes, Productos, Inventario y Reportes. Las claves nuevas `cortes_caja`, `movimientos_caja` y `promociones_editar` toman `true`, `true` y `false` si no están en el JSON.
 
-_Se completan conforme avancen H08, H15, H16 y H03._
+### H16 — Decisión pendiente sobre `facturas_view.dart`
+`lib/screens/facturas_view.dart` no está enlazada desde ninguna pantalla. Se dejó intacta. El equipo debe decidir si se enlaza (por ejemplo desde Ventas o Reportes) o se elimina.
+
+### Pruebas que fallaban desde antes de estos cambios
+Siguen fallando 6 pruebas que ya fallaban en `ac3d085`: 5 en `usuarios_test.dart` (`LateInitializationError: terminalId`, las pruebas no inicializan `DatabaseService`) y 1 en `ventas_tickets_test.dart` (`RenderFlex overflowed by 52 pixels` en el tamaño de pantalla de la prueba). Las 2 de `home_admin_guard_test.dart` quedaron resueltas en H13.
+
+### H03 — Pruebas con hardware
+_Pendiente: H03 no se ha iniciado (requiere confirmar antes de agregar dependencias nativas)._
