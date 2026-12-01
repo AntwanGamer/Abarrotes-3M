@@ -31,13 +31,27 @@ Future<void> main() async {
 }
 
 class MainApp extends StatefulWidget {
-  const MainApp({super.key});
+  final Widget? home;
+  final Future<bool> Function()? isAutoBackupActivoOverride;
+  final Future<bool> Function()? ejecutarRespaldoOverride;
+  final Duration duracionMinimaMensaje;
+
+  const MainApp({
+    super.key,
+    this.home,
+    this.isAutoBackupActivoOverride,
+    this.ejecutarRespaldoOverride,
+    this.duracionMinimaMensaje = const Duration(seconds: 3),
+  });
 
   @override
   State<MainApp> createState() => _MainAppState();
 }
 
 class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
+  final ValueNotifier<bool> _mostrandoRespaldoSalida = ValueNotifier<bool>(false);
+  bool _salidaEnCurso = false;
+
   @override
   void initState() {
     super.initState();
@@ -47,15 +61,51 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _mostrandoRespaldoSalida.dispose();
     super.dispose();
   }
 
   @override
   Future<AppExitResponse> didRequestAppExit() async {
-    // Intercepción de salida para respaldo automático si está configurado
+    if (_salidaEnCurso) {
+      return AppExitResponse.cancel;
+    }
+    _salidaEnCurso = true;
+
     try {
-      await BackupService.instance.ejecutarRespaldoAutomaticoSiActivo();
+      final isActivo = widget.isAutoBackupActivoOverride ??
+          BackupService.instance.isAutoBackupActivo;
+      final autoBackupActivo = await isActivo();
+
+      if (autoBackupActivo) {
+        _mostrandoRespaldoSalida.value = true;
+        // Esperar un frame para asegurar que el mensaje se muestre antes del respaldo.
+        WidgetsBinding.instance.scheduleFrame();
+        await WidgetsBinding.instance.endOfFrame.timeout(
+          const Duration(milliseconds: 150),
+          onTimeout: () {},
+        );
+
+        SyncService.instance.dispose();
+
+        final ejecutarRespaldo = widget.ejecutarRespaldoOverride ??
+            BackupService.instance.ejecutarRespaldoAutomaticoSiActivo;
+
+        await Future.wait<Object?>([
+          ejecutarRespaldo(),
+          Future<void>.delayed(widget.duracionMinimaMensaje),
+        ]);
+      } else {
+        SyncService.instance.dispose();
+      }
+    } catch (e) {
+      debugPrint('[Main] ⚠️ Error en respaldo automático al salir: $e');
+    }
+
+    try {
+      await DatabaseService.instance.dispose();
     } catch (_) {}
+
     return AppExitResponse.exit;
   }
 
@@ -65,7 +115,88 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
       title: 'Abarrotes 3M',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.theme,
-      home: const LoginScreen(),
+      home: widget.home ?? const LoginScreen(),
+      builder: (context, child) {
+        return Stack(
+          children: [
+            child ?? const SizedBox.shrink(),
+            ValueListenableBuilder<bool>(
+              valueListenable: _mostrandoRespaldoSalida,
+              builder: (context, mostrando, _) {
+                if (!mostrando) return const SizedBox.shrink();
+                return const _OverlayRespaldoSalida();
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _OverlayRespaldoSalida extends StatelessWidget {
+  const _OverlayRespaldoSalida();
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned.fill(
+      child: AbsorbPointer(
+        absorbing: true,
+        child: FocusScope(
+          autofocus: true,
+          child: Material(
+            color: Colors.black54,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: Card(
+                  elevation: 8,
+                  margin: const EdgeInsets.symmetric(horizontal: 24),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 28, vertical: 28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 3.5,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                        SizedBox(height: 20),
+                        Text(
+                          'Se está realizando un respaldo. No forzar ni apagar el equipo.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                            height: 1.35,
+                          ),
+                        ),
+                        SizedBox(height: 10),
+                        Text(
+                          'La aplicación se cerrará automáticamente al finalizar.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:developer' as dev;
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:postgres/postgres.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -145,26 +146,60 @@ class BackupService {
     };
   }
 
-  /// Guarda el contenido del respaldo en un archivo .json en disco.
+  /// Guarda el contenido del respaldo en un archivo .json en disco sin bloquear el hilo de UI.
   Future<File> guardarRespaldoEnArchivo(Map<String, dynamic> datos, String rutaArchivo) async {
-    final file = File(rutaArchivo);
-    if (!file.parent.existsSync()) {
-      file.parent.createSync(recursive: true);
-    }
-    const encoder = JsonEncoder.withIndent('  ');
-    final jsonStr = encoder.convert(datos);
-    return file.writeAsString(jsonStr);
+    await Isolate.run(() {
+      final file = File(rutaArchivo);
+      if (!file.parent.existsSync()) {
+        file.parent.createSync(recursive: true);
+      }
+      const encoder = JsonEncoder.withIndent('  ');
+      final jsonStr = encoder.convert(datos);
+      file.writeAsStringSync(jsonStr, flush: true);
+    });
+    return File(rutaArchivo);
   }
 
   // ---------------------------------------------------------------------------
   // Respaldo Automático al Salir con Rotación (Máx 15 archivos)
   // ---------------------------------------------------------------------------
 
+  Future<bool>? _autoBackupEnCurso;
+
   /// Ejecuta el respaldo automático si está activo y aplica la rotación de 15 archivos.
-  Future<bool> ejecutarRespaldoAutomaticoSiActivo() async {
+  /// Evita ejecuciones concurrentes devolviendo la operación en curso si ya hay una activa.
+  Future<bool> ejecutarRespaldoAutomaticoSiActivo() {
+    if (_autoBackupEnCurso != null) {
+      return _autoBackupEnCurso!;
+    }
+    _autoBackupEnCurso = _ejecutarRespaldoAutomaticoInterno().whenComplete(() {
+      _autoBackupEnCurso = null;
+    });
+    return _autoBackupEnCurso!;
+  }
+
+  Future<bool> _ejecutarRespaldoAutomaticoInterno() async {
     try {
       final activo = await isAutoBackupActivo();
       if (!activo) return false;
+      if (!_db.isInitialized) return false;
+
+      String origen;
+      if (!_db.isCloudOnlyMode) {
+        origen = 'Local';
+      } else if (_db.isSupabaseConfigured) {
+        final reachable = await _db.isSupabaseReachable().timeout(
+          const Duration(seconds: 3),
+          onTimeout: () => false,
+        );
+        if (!reachable) {
+          dev.log('[BackupService] ⚠️ Modo Solo Nube sin conexión; se omite respaldo automático.');
+          return false;
+        }
+        origen = 'Nube';
+      } else {
+        return false;
+      }
 
       final carpeta = await getCarpetaRespaldos();
       final dir = Directory(carpeta);
@@ -178,8 +213,8 @@ class BackupService {
       final fileName = 'respaldo_auto_$stamp.json';
       final filePath = '${dir.path}${Platform.pathSeparator}$fileName';
 
-      dev.log('[BackupService] 💾 Generando respaldo automático en: $filePath');
-      final datos = await generarRespaldo(origen: 'Local');
+      dev.log('[BackupService] 💾 Generando respaldo automático ($origen) en: $filePath');
+      final datos = await generarRespaldo(origen: origen);
       await guardarRespaldoEnArchivo(datos, filePath);
 
       // Rotación de los últimos 15 archivos
