@@ -12,8 +12,8 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 | H10 | Resuelto | `ddf1a6d` |
 | H11 | Resuelto | `622169a` |
 | H09 | Resuelto | `b080e73` |
-| H01 | Resuelto | ver `git log --grep "fix(H01)"` |
-| H02 | Pendiente | |
+| H01 | Resuelto | `5fa7879` |
+| H02 | Resuelto | ver `git log --grep "fix(H02)"` |
 | H14 | Pendiente | |
 | H13 | Pendiente | |
 | H06 | Pendiente | |
@@ -156,6 +156,29 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 **Verificación:** `flutter analyze` sin errores (51 avisos, sin cambios respecto a H09); `flutter test`: 54 pasan, los mismos 8 fallos previos.
 
 **Nota:** si al restaurar hay un ciclo de sincronización atorado más de 60 s, la restauración no se ejecuta y la pantalla muestra el error; basta con reintentar.
+
+---
+
+## H02 — Cerrar el corte no ejecutaba una sincronización
+
+**Archivos:** `lib/screens/corte_view.dart`, `lib/services/sync_service.dart`.
+
+**Cambio:**
+- `SyncService`:
+  - `tablasCierreCorte = ['tbl_cortes_caja', 'tbl_ventas', 'tbl_movimientos_caja']`;
+  - `contarPendientes(tablas)`: `SELECT COUNT(*) … WHERE sincronizado = FALSE` por tabla (la misma consulta de Configuración);
+  - `sincronizarYVerificar(tablas, limite: 30 s)`: si hay un ciclo en curso lo espera, luego ejecuta `syncNow()` con tiempo máximo y devuelve `true` sólo si no quedan pendientes. **Nunca lanza**: sin conexión, en pausa (H01), por tiempo o por error devuelve `false`.
+- *Confirmar y Cerrar Turno* (`corte_view.dart`): después de un `cerrarCorte()` exitoso, en modo local muestra "Turno cerrado. Sincronizando con la nube...", ejecuta `sincronizarYVerificar` y avisa:
+  - "Turno cerrado y sincronizado con la nube. Diferencia: $X", o
+  - "Turno cerrado. Quedan datos pendientes de subir; se enviarán al recuperar conexión. Diferencia: $X".
+  Se conserva la diferencia que ya mostraba el mensaje anterior. En Modo Solo Nube el mensaje no cambia. El cierre ya guardado no se revierte por ningún fallo de sincronización; si `cerrarCorte()` falla, no se intenta sincronizar.
+- Nueva función `mensajeCierreTurno(sincronizado:, diferencia:)` para los dos textos.
+
+**Pruebas nuevas:** `test/cierre_corte_sync_test.dart` (4 casos: los dos mensajes, las tablas verificadas y que un fallo de sincronización devuelve `false` sin lanzar).
+
+**Verificación:** `flutter analyze` sin errores (51 avisos, sin cambios); `flutter test`: 58 pasan, los mismos 8 fallos previos.
+
+**Prueba manual sugerida:** cerrar un corte con internet y revisar en Supabase que aparece cerrado sin esperar al temporizador; repetir sin internet y comprobar el mensaje de pendientes.
 
 ---
 

@@ -229,6 +229,59 @@ class SyncService {
     dev.log('[SyncService] ▶️ Pausa liberada (quedan $_pausas).');
   }
 
+  /// Tablas que deben quedar arriba al cerrar un turno (H02).
+  static const List<String> tablasCierreCorte = [
+    'tbl_cortes_caja',
+    'tbl_ventas',
+    'tbl_movimientos_caja',
+  ];
+
+  /// Cuenta los registros locales con `sincronizado = FALSE` en [tablas].
+  Future<int> contarPendientes(List<String> tablas) async {
+    var total = 0;
+    for (final t in tablas) {
+      final r = await _db.query('SELECT COUNT(*) AS c FROM $t WHERE sincronizado = FALSE');
+      if (r.isNotEmpty) {
+        final c = r.first.toColumnMap()['c'];
+        total += c is int ? c : int.tryParse('$c') ?? 0;
+      }
+    }
+    return total;
+  }
+
+  /// Ejecuta un ciclo de sincronización con tiempo máximo [limite] y devuelve
+  /// `true` si después no quedan pendientes en [tablas] (H02).
+  ///
+  /// Nunca lanza: sin conexión, en pausa, por tiempo o por error devuelve `false`.
+  /// Si ya hay un ciclo en curso, espera a que termine (dentro del mismo
+  /// límite) y luego lanza uno nuevo para incluir lo recién guardado.
+  Future<bool> sincronizarYVerificar(
+    List<String> tablas, {
+    Duration limite = const Duration(seconds: 30),
+  }) async {
+    try {
+      if (_db.isCloudOnlyMode) return false;
+      final fin = DateTime.now().add(limite);
+      while (_syncing && DateTime.now().isBefore(fin)) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      final restante = fin.difference(DateTime.now());
+      if (restante > Duration.zero) {
+        await syncNow().timeout(restante);
+      }
+    } on TimeoutException {
+      dev.log('[SyncService] ⏱️ La sincronización del cierre superó ${limite.inSeconds} s.');
+    } catch (e) {
+      dev.log('[SyncService] ❌ Error al sincronizar el cierre: $e');
+    }
+    try {
+      return await contarPendientes(tablas) == 0;
+    } catch (e) {
+      dev.log('[SyncService] ❌ No se pudieron contar pendientes: $e');
+      return false;
+    }
+  }
+
   /// Detiene el timer de sincronización.
   void dispose() {
     _timer?.cancel();

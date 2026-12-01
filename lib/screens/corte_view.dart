@@ -6,6 +6,7 @@ import '../models/corte_caja.dart';
 import '../models/movimiento_caja.dart';
 import '../repositories/cortes_caja_repository.dart';
 import '../services/database_service.dart';
+import '../services/sync_service.dart';
 import '../models/helpers.dart';
 
 // ─────────────────────────── MODELO LOCAL DE RESUMEN ────────────────────────
@@ -657,12 +658,25 @@ class _CorteViewState extends State<CorteView> {
                       efectivoEsperado: efectivoEsperado,
                     );
                     CortesCajaRepository.instance.limpiarCorte();
-                    _mostrarMensaje(
-                        'Turno cerrado. Diferencia: ${_fm(diferencia)}');
                     _cargarDatos();
                   } catch (e) {
                     _mostrarMensaje('Error al cerrar turno: $e');
+                    return;
                   }
+                  // H02: sincronización obligatoria al cierre. Un fallo aquí
+                  // no revierte ni impide el cierre ya guardado.
+                  final dif = _fm(diferencia);
+                  if (DatabaseService.instance.isCloudOnlyMode) {
+                    _mostrarMensaje('Turno cerrado. Diferencia: $dif');
+                    return;
+                  }
+                  _mostrarMensaje('Turno cerrado. Sincronizando con la nube...');
+                  final sincronizado = await SyncService.instance
+                      .sincronizarYVerificar(SyncService.tablasCierreCorte);
+                  _mostrarMensaje(mensajeCierreTurno(
+                    sincronizado: sincronizado,
+                    diferencia: dif,
+                  ));
                 },
                 child: const Text('Confirmar y Cerrar Turno'),
               ),
@@ -1578,4 +1592,14 @@ class _CorteViewState extends State<CorteView> {
       ),
     );
   }
+}
+
+/// Mensaje al cerrar un turno en modo local según el resultado de la
+/// sincronización (H02).
+String mensajeCierreTurno({required bool sincronizado, required String diferencia}) {
+  if (sincronizado) {
+    return 'Turno cerrado y sincronizado con la nube. Diferencia: $diferencia';
+  }
+  return 'Turno cerrado. Quedan datos pendientes de subir; se enviarán al '
+      'recuperar conexión. Diferencia: $diferencia';
 }
