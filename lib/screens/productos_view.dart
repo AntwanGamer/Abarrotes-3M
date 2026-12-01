@@ -1145,7 +1145,7 @@ class _PestanaEliminarState extends State<_PestanaEliminar> {
                           const SizedBox(height: 6),
                           Text('Código: ${_producto!.codigoBarras}'),
                           Text('Precio de venta: \$${_producto!.precioVenta.toStringAsFixed(2)}'),
-                          Text('Existencia actual: ${_producto!.existencia.toStringAsFixed(3)}'),
+                          Text('Existencia actual: ${_producto!.usaInventario ? _producto!.existencia.toStringAsFixed(3) : 'N/A'}'),
                         ],
                       ),
                     ),
@@ -1630,7 +1630,7 @@ class _PestanaPromocionesState extends State<_PestanaPromociones> {
                           } else if (pr.tipoPromocion == 'Porcentaje') {
                             regla = '${pr.valorDescuento.toStringAsFixed(1)}% de desc. (mín ${pr.cantidadMinima.toStringAsFixed(0)})';
                           } else {
-                            regla = '\$${pr.valorDescuento.toStringAsFixed(2)} de desc. (mín ${pr.cantidadMinima.toStringAsFixed(0)})';
+                            regla = '\$${pr.valorDescuento.toStringAsFixed(2)} de desc. por cada ${pr.cantidadMinima.toStringAsFixed(0)}';
                           }
 
                           final fIni = '${pr.fechaInicio.day}/${pr.fechaInicio.month}/${pr.fechaInicio.year}';
@@ -1858,7 +1858,10 @@ class _DialogoFormularioPromocionState extends State<_DialogoFormularioPromocion
                     Expanded(
                       child: TextField(
                         controller: _cantMinCtrl,
-                        decoration: const InputDecoration(labelText: 'A partir de cuántas pzas *', border: OutlineInputBorder()),
+                        decoration: InputDecoration(
+                          labelText: _tipo == 'Monto' ? 'Por cada cuántas pzas *' : 'A partir de cuántas pzas *',
+                          border: const OutlineInputBorder(),
+                        ),
                         keyboardType: TextInputType.number,
                       ),
                     ),

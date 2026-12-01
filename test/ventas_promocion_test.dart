@@ -44,19 +44,19 @@ void main() {
       expect(item.importe, 36);
     });
 
-    test('aplica el monto fijo al cumplir la cantidad mínima', () {
+    test('aplica el monto fijo por cada X cantidad completa', () {
       final item = ItemVenta(
         codigo: 'P1',
         descripcion: 'Producto',
         precioVenta: 10,
-        cantidad: 3,
+        cantidad: 5,
         promociones: [
           _promocion(tipo: 'Monto', cantidadMinima: 2, valorDescuento: 2),
         ],
       );
 
-      expect(item.descuentoPromocional, 2);
-      expect(item.importe, 28);
+      expect(item.descuentoPromocional, 4);
+      expect(item.importe, 46);
     });
 
     test('descuenta las unidades gratis en cada paquete completo', () {

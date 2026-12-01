@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -42,6 +44,7 @@ class _VentasViewState extends State<VentasView> {
     _controller.addListener(_onVentasChanged);
     _codigoFocusNode.addListener(_onFocusChanged);
     HardwareKeyboard.instance.addHandler(_capturarTecladoVentas);
+    unawaited(_controller.refrescarTickets());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _asegurarFoco();
     });
@@ -133,8 +136,8 @@ class _VentasViewState extends State<VentasView> {
         return 'Compra mínima: ${_cantidadLegible(promocion.cantidadMinima)} unidades. \n'
             'Descuento: ${promocion.valorDescuento.toStringAsFixed(2)}%.';
       case 'monto':
-        return 'Compra mínima: ${_cantidadLegible(promocion.cantidadMinima)} unidades. '
-            'Descuento fijo de \$${promocion.valorDescuento.toStringAsFixed(2)}.';
+        return 'Descuento fijo de \$${promocion.valorDescuento.toStringAsFixed(2)} '
+            'por cada ${_cantidadLegible(promocion.cantidadMinima)} unidades.';
       case 'multiple':
         return 'Compra ${_cantidadLegible(promocion.cantidadMinima)} y paga '
             '${_cantidadLegible(promocion.cantidadPaga ?? 0)} por cada paquete.';
@@ -527,6 +530,26 @@ class _VentasViewState extends State<VentasView> {
     await showDialog(
       context: context,
       builder: (ctx) => const _DialogoVentasDelDia(),
+    );
+    if (mounted) {
+      unawaited(_controller.refrescarTickets());
+      _codigoFocusNode.requestFocus();
+    }
+  }
+
+  Future<void> _abrirEditarCantidad(int index) async {
+    if (index < 0 || index >= _items.length) return;
+    final item = _items[index];
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => _DialogoEditarCantidad(
+        index: index,
+        item: item,
+        cantidadInicialTexto: item.tipoVenta == 'Granel'
+            ? _cantidadLegible(item.cantidad)
+            : item.cantidad.toInt().toString(),
+      ),
     );
     if (mounted) _codigoFocusNode.requestFocus();
   }
@@ -1071,12 +1094,23 @@ class _VentasViewState extends State<VentasView> {
                               const VerticalDivider(width: 1, color: Color(0xFFF1F3F5)),
                               SizedBox(
                                 width: 80,
-                                child: Center(
-                                  child: Text(
-                                    item.tipoVenta == 'Granel'
-                                        ? item.cantidad.toStringAsFixed(3)
-                                        : item.cantidad.toInt().toString(),
-                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                height: double.infinity,
+                                child: Tooltip(
+                                  message: 'Clic para cambiar cantidad',
+                                  child: InkWell(
+                                    onTap: () {
+                                      _controller.seleccionarFila(index);
+                                      _abrirEditarCantidad(index);
+                                    },
+                                    hoverColor: const Color(0xFFDBEAFE),
+                                    child: Center(
+                                      child: Text(
+                                        item.tipoVenta == 'Granel'
+                                            ? item.cantidad.toStringAsFixed(3)
+                                            : item.cantidad.toInt().toString(),
+                                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1100,9 +1134,11 @@ class _VentasViewState extends State<VentasView> {
                                 width: 90,
                                 child: Center(
                                   child: Text(
-                                    item.tipoVenta == 'Granel'
-                                        ? item.existencia.toStringAsFixed(2)
-                                        : item.existencia.toInt().toString(),
+                                    !item.usaInventario
+                                        ? 'N/A'
+                                        : item.tipoVenta == 'Granel'
+                                            ? item.existencia.toStringAsFixed(2)
+                                            : item.existencia.toInt().toString(),
                                     style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                                   ),
                                 ),
@@ -1635,7 +1671,8 @@ class _DialogoArticuloComunState extends State<_DialogoArticuloComun> {
           precioVenta: precio,
           costoUnitario: 0.0,
           cantidad: cant,
-          existencia: 999.0,
+          existencia: 0.0,
+          usaInventario: baseProd.usaInventario,
           tipoVenta: 'Unidad',
         ),
       );
@@ -1830,7 +1867,9 @@ class _DialogoBuscarProductoState extends State<_DialogoBuscarProducto> {
                                 selected: isSel,
                                 selectedTileColor: const Color(0xFFE0F2FE),
                                 title: Text(p.descripcion, style: const TextStyle(fontWeight: FontWeight.bold)),
-                                subtitle: Text('Código: ${p.codigoBarras} • Existencia: ${p.existencia}'),
+                                subtitle: Text(
+                                  'Código: ${p.codigoBarras} • Existencia: ${p.usaInventario ? p.existencia : 'N/A'}',
+                                ),
                                 trailing: Text(
                                   '\$${p.precioVenta.toStringAsFixed(2)}',
                                   style: TextStyle(
@@ -2116,7 +2155,9 @@ class _DialogoVerificadorPreciosState extends State<_DialogoVerificadorPrecios> 
                     ],
                     const Divider(height: 20),
                     Text(
-                      'Existencia actual: ${_producto!.existencia} ${_producto!.tipoVenta == 'Granel' ? 'Kg' : 'pzas'}',
+                      _producto!.usaInventario
+                          ? 'Existencia actual: ${_producto!.existencia} ${_producto!.tipoVenta == 'Granel' ? 'Kg' : 'pzas'}'
+                          : 'Existencia actual: N/A',
                       style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                     ),
                   ],
@@ -3195,14 +3236,25 @@ class _DialogoCobroAvanzadoState extends State<_DialogoCobroAvanzado> {
         // Accesos rápidos
         Wrap(
           spacing: 8,
-          children: [5, 10, 20, 50, 100, 200, 500].map((v) => ActionChip(
-            label: Text('\$$v'),
-            onPressed: () {
-              _pagoConCtrl.text = v.toStringAsFixed(2);
-              _primeraDigitacion = false;
-              setState(() {});
-            },
-          )).toList(),
+          children: [
+            ...[5, 10, 20, 50, 100, 200, 500].map((v) => ActionChip(
+              label: Text('\$$v'),
+              onPressed: () {
+                _pagoConCtrl.text = v.toStringAsFixed(2);
+                _primeraDigitacion = false;
+                setState(() {});
+              },
+            )),
+            ActionChip(
+              avatar: const Icon(Icons.check_circle_outline, size: 18),
+              label: const Text('Liquidar'),
+              onPressed: () {
+                _pagoConCtrl.text = widget.totalVenta.toStringAsFixed(2);
+                _primeraDigitacion = false;
+                setState(() {});
+              },
+            ),
+          ],
         ),
       ],
     );
@@ -3575,6 +3627,181 @@ class _DialogoCobroAvanzadoState extends State<_DialogoCobroAvanzado> {
           ),
         ),
       ),
+    );
+  }
+}
+
+// =============================================================================
+// MODAL EDITAR CANTIDAD DE PARTIDA
+// =============================================================================
+class _DialogoEditarCantidad extends StatefulWidget {
+  final int index;
+  final ItemVenta item;
+  final String cantidadInicialTexto;
+
+  const _DialogoEditarCantidad({
+    required this.index,
+    required this.item,
+    required this.cantidadInicialTexto,
+  });
+
+  @override
+  State<_DialogoEditarCantidad> createState() => _DialogoEditarCantidadState();
+}
+
+class _DialogoEditarCantidadState extends State<_DialogoEditarCantidad> {
+  late final TextEditingController _cantCtrl;
+  final _focusCant = FocusNode();
+  String? _error;
+
+  bool get _esGranel => widget.item.tipoVenta == 'Granel';
+
+  @override
+  void initState() {
+    super.initState();
+    _cantCtrl = TextEditingController(text: widget.cantidadInicialTexto);
+    _seleccionarTodo();
+  }
+
+  @override
+  void dispose() {
+    _cantCtrl.dispose();
+    _focusCant.dispose();
+    super.dispose();
+  }
+
+  void _seleccionarTodo() {
+    _cantCtrl.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _cantCtrl.text.length,
+    );
+  }
+
+  void _ajustar(double delta) {
+    final actual = double.tryParse(_cantCtrl.text.trim().replaceAll(',', '.')) ?? widget.item.cantidad;
+    final minimo = _esGranel ? 0.1 : 1.0;
+    final nueva = (actual + delta) < minimo ? minimo : (actual + delta);
+    setState(() {
+      _error = null;
+      _cantCtrl.text = _esGranel
+          ? nueva.toStringAsFixed(3).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '')
+          : nueva.round().toString();
+      _seleccionarTodo();
+    });
+    _focusCant.requestFocus();
+  }
+
+  void _confirmar() {
+    final valor = double.tryParse(_cantCtrl.text.trim().replaceAll(',', '.'));
+    if (valor == null || valor <= 0) {
+      setState(() => _error = 'Ingresa una cantidad mayor a 0.');
+      _focusCant.requestFocus();
+      _seleccionarTodo();
+      return;
+    }
+    if (!_esGranel && valor != valor.roundToDouble()) {
+      setState(() => _error = 'Para productos por unidad ingresa una cantidad entera.');
+      _focusCant.requestFocus();
+      _seleccionarTodo();
+      return;
+    }
+    VentasController.instance.actualizarCantidad(widget.index, valor);
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final paso = _esGranel ? 0.5 : 1.0;
+
+    return AlertDialog(
+      title: const Row(
+        children: [
+          Icon(Icons.edit_rounded, color: AppColors.ventasIcon),
+          SizedBox(width: 8),
+          Text('Cambiar Cantidad'),
+        ],
+      ),
+      content: SizedBox(
+        width: 340,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              widget.item.descripcion,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _esGranel ? 'Venta a Granel (Kg)' : 'Venta por Unidad / Pieza',
+              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                IconButton.outlined(
+                  onPressed: () => _ajustar(-paso),
+                  icon: const Icon(Icons.remove),
+                  tooltip: 'Disminuir',
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _cantCtrl,
+                    focusNode: _focusCant,
+                    autofocus: true,
+                    textAlign: TextAlign.center,
+                    keyboardType: TextInputType.numberWithOptions(decimal: _esGranel),
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    decoration: InputDecoration(
+                      labelText: _esGranel ? 'Cantidad (Kg)' : 'Cantidad',
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    onChanged: (_) {
+                      if (_error != null) setState(() => _error = null);
+                    },
+                    onSubmitted: (_) => _confirmar(),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.outlined(
+                  onPressed: () => _ajustar(paso),
+                  icon: const Icon(Icons.add),
+                  tooltip: 'Aumentar',
+                ),
+              ],
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _error!,
+                style: const TextStyle(
+                  color: AppColors.error,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar [ESC]'),
+        ),
+        ElevatedButton(
+          onPressed: _confirmar,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.ventasIcon,
+            foregroundColor: Colors.white,
+          ),
+          child: const Text('Aceptar [ENTER]'),
+        ),
+      ],
     );
   }
 }

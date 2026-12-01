@@ -400,6 +400,49 @@ class CatalogosRepository {
     return res.map((r) => Promocion.fromMap(r.toColumnMap())).toList();
   }
 
+  /// Obtiene las promociones activas y vigentes agrupadas por `id_producto`.
+  Future<Map<int, List<Promocion>>> obtenerPromocionesVigentesPorProductos(
+    List<int> idsProducto,
+  ) async {
+    final unicos = idsProducto.where((id) => id > 0).toSet().toList();
+    if (unicos.isEmpty) return {};
+
+    final mapa = <int, List<Promocion>>{
+      for (final id in unicos) id: <Promocion>[],
+    };
+
+    if (_db.isCloudOnlyMode) {
+      final nowStr = DateTime.now().toIso8601String().substring(0, 10);
+      final res = await _db.supabase
+          .from('tbl_promociones')
+          .select()
+          .inFilter('id_producto', unicos)
+          .eq('estatus', 'Activo')
+          .lte('fecha_inicio', nowStr)
+          .gte('fecha_fin', nowStr);
+      for (final r in (res as List)) {
+        final promo = Promocion.fromMap(Map<String, dynamic>.from(r as Map));
+        mapa.putIfAbsent(promo.idProducto, () => []).add(promo);
+      }
+      return mapa;
+    }
+
+    final placeholders = List.generate(unicos.length, (i) => '@id$i').join(', ');
+    final params = {for (var i = 0; i < unicos.length; i++) 'id$i': unicos[i]};
+    final res = await _db.query(
+      '''SELECT * FROM tbl_promociones
+         WHERE id_producto IN ($placeholders)
+           AND estatus::text = 'Activo'
+           AND CURRENT_DATE BETWEEN fecha_inicio AND fecha_fin''',
+      params: params,
+    );
+    for (final r in res) {
+      final promo = Promocion.fromMap(r.toColumnMap());
+      mapa.putIfAbsent(promo.idProducto, () => []).add(promo);
+    }
+    return mapa;
+  }
+
   /// Obtiene la configuración del negocio.
   Future<ConfiguracionNegocio?> obtenerConfiguracion() async {
     if (_db.isCloudOnlyMode) {

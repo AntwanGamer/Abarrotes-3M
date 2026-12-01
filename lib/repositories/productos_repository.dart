@@ -128,6 +128,31 @@ class ProductosRepository {
     return Producto.fromMap(result.first.toColumnMap());
   }
 
+  /// Obtiene los productos activos cuyos IDs se encuentran en [ids].
+  Future<List<Producto>> obtenerPorIds(List<int> ids) async {
+    final unicos = ids.where((id) => id > 0).toSet().toList();
+    if (unicos.isEmpty) return [];
+
+    if (_db.isCloudOnlyMode) {
+      final res = await _db.supabase
+          .from('tbl_productos')
+          .select()
+          .inFilter('id_producto', unicos)
+          .eq('estatus', 'Activo');
+      return (res as List)
+          .map((row) => Producto.fromMap(Map<String, dynamic>.from(row as Map)))
+          .toList();
+    }
+
+    final placeholders = List.generate(unicos.length, (i) => '@id$i').join(', ');
+    final params = {for (var i = 0; i < unicos.length; i++) 'id$i': unicos[i]};
+    final result = await _db.query(
+      "SELECT * FROM tbl_productos WHERE id_producto IN ($placeholders) AND estatus::text = 'Activo'",
+      params: params,
+    );
+    return result.map((row) => Producto.fromMap(row.toColumnMap())).toList();
+  }
+
   /// Busca productos por código incluyendo los que están inactivos.
   Future<ProductoConDepartamento?> buscarParaImportacion(String codigoBarras) async {
     if (_db.isCloudOnlyMode) {

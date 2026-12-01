@@ -6,19 +6,21 @@ import '../models/cliente_db.dart';
 import '../models/producto.dart';
 import '../models/promocion.dart';
 import '../repositories/catalogos_repository.dart';
+import '../repositories/productos_repository.dart';
 
 /// Modelo de partida dentro de un ticket de venta en el POS.
 class ItemVenta {
   final int? idProducto;
-  final String codigo;
-  final String descripcion;
-  final double precioVenta;
-  final double? precioMayoreo;
-  final double? cantidadMayoreo;
-  final double costoUnitario;
+  String codigo;
+  String descripcion;
+  double precioVenta;
+  double? precioMayoreo;
+  double? cantidadMayoreo;
+  double costoUnitario;
   double cantidad;
-  final double existencia;
-  final String tipoVenta; // 'Unidad' | 'Granel'
+  double existencia;
+  bool usaInventario;
+  String tipoVenta; // 'Unidad' | 'Granel'
   List<Promocion> promociones;
   bool promocionesCargadas;
   bool promocionesCargando;
@@ -35,6 +37,7 @@ class ItemVenta {
     this.costoUnitario = 0.0,
     this.cantidad = 1.0,
     this.existencia = 100.0,
+    this.usaInventario = true,
     this.tipoVenta = 'Unidad',
     this.promociones = const [],
     this.promocionesCargadas = true,
@@ -42,6 +45,22 @@ class ItemVenta {
     this.promocionesError,
     this.forzarMayoreo = false,
   });
+
+  /// Sincroniza los parámetros del producto manteniendo la cantidad actual.
+  void actualizarDesdeProducto(Producto p) {
+    codigo = p.codigoBarras;
+    descripcion = p.descripcion;
+    precioVenta = p.precioVenta;
+    precioMayoreo = p.precioMayoreo;
+    cantidadMayoreo = p.cantidadMayoreo;
+    costoUnitario = p.precioCosto;
+    existencia = p.existencia;
+    usaInventario = p.usaInventario;
+    tipoVenta = p.tipoVenta;
+    if (p.precioMayoreo == null || p.precioMayoreo! <= 0) {
+      forzarMayoreo = false;
+    }
+  }
 
   /// Precio unitario efectivo: considera el switch manual o automático de mayoreo.
   double get precioEfectivo {
@@ -80,7 +99,11 @@ class ItemVenta {
             .clamp(0.0, subtotal)
             .toDouble();
       case 'monto':
-        return promocion.valorDescuento.clamp(0.0, subtotal).toDouble();
+        if (promocion.cantidadMinima <= 0) return 0;
+        final paquetes = (cantidad / promocion.cantidadMinima).floorToDouble();
+        return (paquetes * promocion.valorDescuento)
+            .clamp(0.0, subtotal)
+            .toDouble();
       case 'multiple':
         final cantidadPaga = promocion.cantidadPaga;
         if (promocion.cantidadMinima <= 0 ||
@@ -118,6 +141,7 @@ class ItemVenta {
     double? costoUnitario,
     double? cantidad,
     double? existencia,
+    bool? usaInventario,
     String? tipoVenta,
     List<Promocion>? promociones,
     bool? promocionesCargadas,
@@ -135,6 +159,7 @@ class ItemVenta {
       costoUnitario: costoUnitario ?? this.costoUnitario,
       cantidad: cantidad ?? this.cantidad,
       existencia: existencia ?? this.existencia,
+      usaInventario: usaInventario ?? this.usaInventario,
       tipoVenta: tipoVenta ?? this.tipoVenta,
       promociones: promociones ?? this.promociones,
       promocionesCargadas: promocionesCargadas ?? this.promocionesCargadas,
@@ -234,11 +259,14 @@ class VentasController extends ChangeNotifier {
   void agregarProducto(Producto p, {double cantidad = 1.0}) {
     final ticket = ticketActivo;
     final existenteIndex = ticket.items.indexWhere(
-      (it) => it.codigo == p.codigoBarras,
+      (it) =>
+          (it.idProducto != null && it.idProducto == p.idProducto) ||
+          it.codigo == p.codigoBarras,
     );
     late final ItemVenta item;
     if (existenteIndex >= 0) {
       item = ticket.items[existenteIndex];
+      item.actualizarDesdeProducto(p);
       item.cantidad += cantidad;
       ticket.filaSeleccionada = existenteIndex;
     } else {
@@ -252,6 +280,7 @@ class VentasController extends ChangeNotifier {
         costoUnitario: p.precioCosto,
         cantidad: cantidad,
         existencia: p.existencia,
+        usaInventario: p.usaInventario,
         tipoVenta: p.tipoVenta,
         promocionesCargadas: false,
       );
@@ -264,6 +293,66 @@ class VentasController extends ChangeNotifier {
       item.promocionesError = null;
       notifyListeners();
       unawaited(_cargarPromociones(ticket, item));
+    }
+  }
+
+  /// Actualiza los datos y promociones vigentes de los productos en todos los tickets abiertos.
+  Future<void> refrescarTickets({
+    Future<List<Producto>> Function(List<int> ids)? cargarProductos,
+    Future<Map<int, List<Promocion>>> Function(List<int> ids)? cargarPromociones,
+  }) async {
+    final ids = <int>{};
+    for (final ticket in _tickets) {
+      for (final item in ticket.items) {
+        if (item.idProducto != null && item.codigo != 'ART-COMUN') {
+          ids.add(item.idProducto!);
+        }
+      }
+    }
+    if (ids.isEmpty) return;
+
+    final idList = ids.toList();
+    try {
+      final results = await Future.wait([
+        (cargarProductos ?? ProductosRepository.instance.obtenerPorIds)(idList),
+        (cargarPromociones ??
+            CatalogosRepository.instance.obtenerPromocionesVigentesPorProductos)(
+          idList,
+        ),
+      ]);
+
+      final productos = results[0] as List<Producto>;
+      final promosPorId = results[1] as Map<int, List<Promocion>>;
+      final productosPorId = <int, Producto>{
+        for (final p in productos) p.idProducto: p,
+      };
+
+      var huboCambios = false;
+      for (final ticket in _tickets) {
+        for (final item in ticket.items) {
+          final idProd = item.idProducto;
+          if (idProd == null || item.codigo == 'ART-COMUN') continue;
+
+          final prod = productosPorId[idProd];
+          if (prod != null) {
+            item.actualizarDesdeProducto(prod);
+            huboCambios = true;
+          }
+          if (promosPorId.containsKey(idProd)) {
+            item.promociones = promosPorId[idProd]!;
+            item.promocionesCargadas = true;
+            item.promocionesCargando = false;
+            item.promocionesError = null;
+            huboCambios = true;
+          }
+        }
+      }
+
+      if (huboCambios) {
+        notifyListeners();
+      }
+    } catch (_) {
+      // No interrumpir el flujo de ventas si falla la actualización en segundo plano.
     }
   }
 
@@ -317,6 +406,15 @@ class VentasController extends ChangeNotifier {
       }
       notifyListeners();
     }
+  }
+
+  /// Actualiza la cantidad de una partida del ticket activo.
+  void actualizarCantidad(int index, double nuevaCantidad) {
+    if (index < 0 || index >= ticketActivo.items.length) return;
+    if (nuevaCantidad <= 0) return;
+    ticketActivo.items[index].cantidad = nuevaCantidad;
+    ticketActivo.filaSeleccionada = index;
+    notifyListeners();
   }
 
   /// Alterna el precio de mayoreo forzado en una partida (F11 Mayoreo).

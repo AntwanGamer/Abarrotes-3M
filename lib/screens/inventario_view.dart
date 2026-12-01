@@ -373,7 +373,7 @@ class _PestanaAgregarEntradaState extends State<_PestanaAgregarEntrada> {
                           Text('Código: ${_productoSeleccionado!.codigoBarras} • Tipo de venta: ${_productoSeleccionado!.tipoVenta}'),
                           const SizedBox(height: 4),
                           Text(
-                            'Existencia actual: ${_productoSeleccionado!.existencia.toStringAsFixed(3)}',
+                            'Existencia actual: ${_productoSeleccionado!.usaInventario ? _productoSeleccionado!.existencia.toStringAsFixed(3) : 'N/A'}',
                             style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
                           ),
                         ],
@@ -651,7 +651,7 @@ class _PestanaAjustesMermaState extends State<_PestanaAjustesMerma> {
                             children: [
                               const Text('Existencia actual', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                               Text(
-                                _producto!.existencia.toStringAsFixed(3),
+                                _producto!.usaInventario ? _producto!.existencia.toStringAsFixed(3) : 'N/A',
                                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.primary),
                               ),
                             ],
@@ -998,10 +998,12 @@ class _PestanaReporteInventarioState extends State<_PestanaReporteInventario> {
                                   DataCell(Text('\$${it.precioVenta.toStringAsFixed(2)}')),
                                   DataCell(
                                     Text(
-                                      it.existencia.toStringAsFixed(3),
+                                      it.usaInventario ? it.existencia.toStringAsFixed(3) : 'N/A',
                                       style: TextStyle(
                                         fontWeight: FontWeight.bold,
-                                        color: it.existencia <= it.invMinimo ? Colors.red.shade800 : Colors.black87,
+                                        color: it.usaInventario && it.existencia <= it.invMinimo
+                                            ? Colors.red.shade800
+                                            : Colors.black87,
                                       ),
                                     ),
                                   ),
@@ -1347,7 +1349,8 @@ class _PestanaKardexState extends State<_PestanaKardex> {
                       children: [
                         Text('${_producto!.codigoBarras} - ${_producto!.descripcion}',
                             style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF4C1D95))),
-                        Text('Existencia actual: ${_producto!.existencia.toStringAsFixed(3)}',
+                        Text(
+                            'Existencia actual: ${_producto!.usaInventario ? _producto!.existencia.toStringAsFixed(3) : 'N/A'}',
                             style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87)),
                       ],
                     ),
