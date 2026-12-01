@@ -7,6 +7,7 @@ import '../app_theme.dart';
 import '../controllers/ventas_controller.dart';
 import '../models/cliente_db.dart';
 import '../models/configuracion.dart';
+import '../models/permisos_ventanas.dart';
 import '../models/producto.dart';
 import '../models/promocion.dart';
 import '../models/venta.dart';
@@ -420,6 +421,11 @@ class _VentasViewState extends State<VentasView> {
   }
 
   Future<void> _abrirEntradaSalidaCaja(String tipo) async {
+    // H13: F7/F8 requieren el permiso movimientos_caja.
+    if (!AuthRepository.instance.tieneAcceso(PermisosVentanas.movimientosCajaKey)) {
+      _mostrarMensaje('No tienes permiso para registrar entradas o salidas de efectivo.');
+      return;
+    }
     await showDialog(
       context: context,
       barrierDismissible: false,

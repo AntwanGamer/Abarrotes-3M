@@ -11,6 +11,9 @@ import 'package:postgres/postgres.dart';
 /// - [clientes_editar]: Permiso para crear o editar clientes.
 /// - [reportes_ver]: Acceso a reportes de ventas, historial y cortes.
 /// - [usuarios_gestionar]: Acceso a la administración de usuarios y asignación de permisos.
+/// - [cortes_caja]: Acceso al módulo Corte (apertura/cierre de turno).
+/// - [movimientos_caja]: Registrar entradas y salidas de efectivo (F7/F8, Mov. Caja).
+/// - [promociones_editar]: Crear, editar y desactivar promociones.
 class PermisosVentanas {
   static const String puntoVentaKey = 'punto_venta';
   static const String inventarioVerKey = 'inventario_ver';
@@ -20,6 +23,9 @@ class PermisosVentanas {
   static const String reportesVerKey = 'reportes_ver';
   static const String usuariosGestionarKey = 'usuarios_gestionar';
   static const String configuracionKey = 'configuracion';
+  static const String cortesCajaKey = 'cortes_caja';
+  static const String movimientosCajaKey = 'movimientos_caja';
+  static const String promocionesEditarKey = 'promociones_editar';
 
   final Map<String, bool> _permisos;
 
@@ -63,6 +69,9 @@ class PermisosVentanas {
         reportesVerKey: false,
         usuariosGestionarKey: false,
         configuracionKey: false,
+        cortesCajaKey: true,
+        movimientosCajaKey: true,
+        promocionesEditarKey: false,
       };
 
   /// Todos los permisos activos (para el usuario administrador o principal).
@@ -75,6 +84,9 @@ class PermisosVentanas {
         reportesVerKey: true,
         usuariosGestionarKey: true,
         configuracionKey: true,
+        cortesCajaKey: true,
+        movimientosCajaKey: true,
+        promocionesEditarKey: true,
       });
 
   /// Permisos para cajero estándar.
@@ -86,6 +98,10 @@ class PermisosVentanas {
         clientesEditarKey: false,
         reportesVerKey: false,
         usuariosGestionarKey: false,
+        configuracionKey: false,
+        cortesCajaKey: true,
+        movimientosCajaKey: true,
+        promocionesEditarKey: false,
       });
 
   /// Normaliza y garantiza que todas las llaves existan y respeten dependencias.
@@ -120,6 +136,49 @@ class PermisosVentanas {
   bool get reportesVer => tieneAcceso(reportesVerKey);
   bool get usuariosGestionar => tieneAcceso(usuariosGestionarKey);
   bool get configuracion => tieneAcceso(configuracionKey);
+  bool get cortesCaja => tieneAcceso(cortesCajaKey);
+  bool get movimientosCaja => tieneAcceso(movimientosCajaKey);
+  bool get promocionesEditar => tieneAcceso(promocionesEditarKey);
+
+  /// Módulos de la barra principal, en el orden en que aparecen.
+  static const List<String> modulos = [
+    'Ventas',
+    'Clientes',
+    'Productos',
+    'Inventario',
+    'Configuración',
+    'Corte',
+    'Reportes',
+  ];
+
+  /// Regla de acceso de cada módulo de la barra principal (H13).
+  bool puedeAbrirModulo(String modulo) {
+    switch (modulo) {
+      case 'Ventas':
+        return puntoVenta;
+      case 'Clientes':
+        return clientesVer;
+      case 'Productos':
+      case 'Inventario':
+        return inventarioVer;
+      case 'Corte':
+        return cortesCaja;
+      case 'Reportes':
+        return reportesVer;
+      case 'Configuración':
+        return configuracion || usuariosGestionar;
+      default:
+        return false;
+    }
+  }
+
+  /// Primer módulo permitido (para abrir al iniciar sesión), o `null` si no tiene ninguno.
+  String? get primerModulo {
+    for (final m in modulos) {
+      if (puedeAbrirModulo(m)) return m;
+    }
+    return null;
+  }
 
   /// Devuelve una copia con un permiso actualizado respetando dependencias:
   /// - Si activa inventario_editar -> activa inventario_ver.
@@ -164,6 +223,9 @@ class PermisosVentanas {
     bool? reportesVer,
     bool? usuariosGestionar,
     bool? configuracion,
+    bool? cortesCaja,
+    bool? movimientosCaja,
+    bool? promocionesEditar,
   }) {
     final nuevos = Map<String, bool>.from(_permisos);
     if (puntoVenta != null) nuevos[puntoVentaKey] = puntoVenta;
@@ -174,6 +236,9 @@ class PermisosVentanas {
     if (reportesVer != null) nuevos[reportesVerKey] = reportesVer;
     if (usuariosGestionar != null) nuevos[usuariosGestionarKey] = usuariosGestionar;
     if (configuracion != null) nuevos[configuracionKey] = configuracion;
+    if (cortesCaja != null) nuevos[cortesCajaKey] = cortesCaja;
+    if (movimientosCaja != null) nuevos[movimientosCajaKey] = movimientosCaja;
+    if (promocionesEditar != null) nuevos[promocionesEditarKey] = promocionesEditar;
     return PermisosVentanas(_normalizarPermisos(nuevos));
   }
 

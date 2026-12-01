@@ -35,6 +35,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    // H13: abrir el primer módulo permitido en lugar de Ventas fijo.
+    _moduloSeleccionado = _permisos.primerModulo ?? 'Ventas';
     HardwareKeyboard.instance.addHandler(_manejarTecladoGlobal);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _focusNode.requestFocus();
@@ -52,29 +54,31 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _manejarTecladoGlobal(KeyEvent event) {
     if (event is! KeyDownEvent) return false;
 
-    // Atajos globales F1-F4 funcionan desde cualquier módulo
+    // Atajos globales F1-F4 funcionan desde cualquier módulo permitido
     if (event.logicalKey == LogicalKeyboardKey.f1) {
-      if (_moduloSeleccionado != 'Ventas') {
-        setState(() => _moduloSeleccionado = 'Ventas');
-      }
+      _irAModulo('Ventas');
       return false; // Permite que VentasView reciba F1 si lo necesita
     } else if (event.logicalKey == LogicalKeyboardKey.f2) {
-      if (_moduloSeleccionado != 'Clientes') {
-        setState(() => _moduloSeleccionado = 'Clientes');
-      }
+      _irAModulo('Clientes');
       return true;
     } else if (event.logicalKey == LogicalKeyboardKey.f3) {
-      if (_moduloSeleccionado != 'Productos') {
-        setState(() => _moduloSeleccionado = 'Productos');
-      }
+      _irAModulo('Productos');
       return true;
     } else if (event.logicalKey == LogicalKeyboardKey.f4) {
-      if (_moduloSeleccionado != 'Inventario') {
-        setState(() => _moduloSeleccionado = 'Inventario');
-      }
+      _irAModulo('Inventario');
       return true;
     }
     return false;
+  }
+
+  PermisosVentanas get _permisos => _usuarioActivo.permisosVentanas;
+
+  bool _puede(String modulo) => _permisos.puedeAbrirModulo(modulo);
+
+  /// Cambia de módulo sólo si el usuario tiene permiso (H13); si no, ignora el atajo.
+  void _irAModulo(String modulo) {
+    if (!_puede(modulo) || _moduloSeleccionado == modulo) return;
+    setState(() => _moduloSeleccionado = modulo);
   }
 
   UsuarioDB get _usuarioActivo {
@@ -86,7 +90,9 @@ class _HomeScreenState extends State<HomeScreen> {
       nombreCompleto: widget.userType ?? 'Usuario',
       nombreUsuario: widget.userType ?? 'Usuario',
       hashPassword: '',
-      permisosVentanas: const PermisosVentanas({}),
+      permisosVentanas: widget.userType == 'Administrador'
+          ? PermisosVentanas.todos()
+          : PermisosVentanas.cajero(),
       fechaRegistro: DateTime.now(),
       fechaActualizacion: DateTime.now(),
       uuidSync: '',
@@ -110,6 +116,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _abrirMovimientoCaja() async {
     if (CortesCajaRepository.instance.corteActivo == null) return;
+    if (!_permisos.movimientosCaja) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => _DialogoMovimientoCaja(idUsuario: _usuarioActivo.idUsuario),
@@ -210,13 +217,13 @@ class _HomeScreenState extends State<HomeScreen> {
           if (event is KeyDownEvent) {
             // Atajos globales idénticos a Eleventa (F1 a F4 únicamente a nivel aplicación)
             if (event.logicalKey == LogicalKeyboardKey.f1) {
-              setState(() => _moduloSeleccionado = 'Ventas');
+              _irAModulo('Ventas');
             } else if (event.logicalKey == LogicalKeyboardKey.f2) {
-              setState(() => _moduloSeleccionado = 'Créditos');
+              _irAModulo('Clientes');
             } else if (event.logicalKey == LogicalKeyboardKey.f3) {
-              setState(() => _moduloSeleccionado = 'Productos');
+              _irAModulo('Productos');
             } else if (event.logicalKey == LogicalKeyboardKey.f4) {
-              setState(() => _moduloSeleccionado = 'Inventario');
+              _irAModulo('Inventario');
             }
           }
         },
@@ -233,27 +240,46 @@ class _HomeScreenState extends State<HomeScreen> {
 
             // 4. Área de trabajo inferior
             Expanded(
-              child: _moduloSeleccionado == 'Ventas'
-                  ? const VentasView()
-                  : (_moduloSeleccionado == 'Clientes'
-                      ? const ClientesView()
-                      : (_moduloSeleccionado == 'Productos'
-                          ? const ProductosView()
-                          : (_moduloSeleccionado == 'Inventario'
-                              ? const InventarioView()
-                              : (_moduloSeleccionado == 'Corte'
-                                  ? const CorteView()
-                                  : (_moduloSeleccionado == 'Reportes'
-                                      ? const ReportesView()
-                                      : (_moduloSeleccionado == 'Configuración' &&
-                                              _usuarioActivo.tieneAccesoAjustes
-                                          ? ConfiguracionView(usuario: _usuarioActivo)
-                                          : const VentasView())))))),
+              child: _buildAreaTrabajo(),
             ),
           ],
         ),
       ),
     );
+  }
+
+  /// Área de trabajo del módulo activo. Si el módulo no está permitido se abre
+  /// el primero que sí lo esté; sin ninguno, se muestra un aviso (H13).
+  Widget _buildAreaTrabajo() {
+    final modulo = _puede(_moduloSeleccionado) ? _moduloSeleccionado : _permisos.primerModulo;
+    switch (modulo) {
+      case 'Ventas':
+        return const VentasView();
+      case 'Clientes':
+        return const ClientesView();
+      case 'Productos':
+        return const ProductosView();
+      case 'Inventario':
+        return const InventarioView();
+      case 'Corte':
+        return const CorteView();
+      case 'Reportes':
+        return const ReportesView();
+      case 'Configuración':
+        return ConfiguracionView(usuario: _usuarioActivo);
+      default:
+        return const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'Tu usuario no tiene acceso a ningún módulo.\n'
+              'Pide al administrador que te asigne permisos.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 16, color: AppColors.textSecondary),
+            ),
+          ),
+        );
+    }
   }
 
   /// Barra superior con el logotipo de la tienda y el usuario activo
@@ -377,43 +403,51 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Row(
                 children: [
                   // 1. F1 Ventas
-                  _buildBotonModulo(
-                    titulo: 'Ventas',
-                    atajo: 'F1',
-                    icono: Icons.point_of_sale_rounded,
-                    colorIcono: AppColors.ventasIcon,
-                  ),
-                  const SizedBox(width: 8),
+                  if (_puede('Ventas')) ...[
+                    _buildBotonModulo(
+                      titulo: 'Ventas',
+                      atajo: 'F1',
+                      icono: Icons.point_of_sale_rounded,
+                      colorIcono: AppColors.ventasIcon,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
 
                   // 2. F2 Clientes (unifica gestión, saldo y abonos)
-                  _buildBotonModulo(
-                    titulo: 'Clientes',
-                    atajo: 'F2',
-                    icono: Icons.people_alt_rounded,
-                    colorIcono: AppColors.clientesIcon,
-                  ),
-                  const SizedBox(width: 8),
+                  if (_puede('Clientes')) ...[
+                    _buildBotonModulo(
+                      titulo: 'Clientes',
+                      atajo: 'F2',
+                      icono: Icons.people_alt_rounded,
+                      colorIcono: AppColors.clientesIcon,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
 
                   // 3. F3 Productos
-                  _buildBotonModulo(
-                    titulo: 'Productos',
-                    atajo: 'F3',
-                    icono: Icons.inventory_2_outlined,
-                    colorIcono: AppColors.productosIcon,
-                  ),
-                  const SizedBox(width: 8),
+                  if (_puede('Productos')) ...[
+                    _buildBotonModulo(
+                      titulo: 'Productos',
+                      atajo: 'F3',
+                      icono: Icons.inventory_2_outlined,
+                      colorIcono: AppColors.productosIcon,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
 
                   // 4. F4 Inventario
-                  _buildBotonModulo(
-                    titulo: 'Inventario',
-                    atajo: 'F4',
-                    icono: Icons.warehouse_outlined,
-                    colorIcono: AppColors.inventarioIcon,
-                  ),
-                  const SizedBox(width: 8),
+                  if (_puede('Inventario')) ...[
+                    _buildBotonModulo(
+                      titulo: 'Inventario',
+                      atajo: 'F4',
+                      icono: Icons.warehouse_outlined,
+                      colorIcono: AppColors.inventarioIcon,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
 
                   // 5. Configuración (solo si tiene acceso)
-                  if (_usuarioActivo.tieneAccesoAjustes) ...[
+                  if (_puede('Configuración')) ...[
                     _buildBotonModulo(
                       titulo: 'Configuración',
                       atajo: null,
@@ -424,21 +458,24 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
 
                   // 6. Corte
-                  _buildBotonModulo(
-                    titulo: 'Corte',
-                    atajo: null,
-                    icono: Icons.content_cut_rounded,
-                    colorIcono: AppColors.corteIcon,
-                  ),
-                  const SizedBox(width: 8),
+                  if (_puede('Corte')) ...[
+                    _buildBotonModulo(
+                      titulo: 'Corte',
+                      atajo: null,
+                      icono: Icons.content_cut_rounded,
+                      colorIcono: AppColors.corteIcon,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
 
                   // 7. Reportes
-                  _buildBotonModulo(
-                    titulo: 'Reportes',
-                    atajo: null,
-                    icono: Icons.bar_chart_rounded,
-                    colorIcono: AppColors.reportesIcon,
-                  ),
+                  if (_puede('Reportes'))
+                    _buildBotonModulo(
+                      titulo: 'Reportes',
+                      atajo: null,
+                      icono: Icons.bar_chart_rounded,
+                      colorIcono: AppColors.reportesIcon,
+                    ),
 
                 ],
               ),
@@ -669,6 +706,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         color: AppColors.textOnPrimary,
                       ),
                     ),
+                    if (_permisos.movimientosCaja) ...[
                     const SizedBox(width: 8),
                     OutlinedButton.icon(
                       onPressed: _abrirMovimientoCaja,
@@ -682,6 +720,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                     ),
+                    ],
                     const SizedBox(width: 8),
                   ],
                 )

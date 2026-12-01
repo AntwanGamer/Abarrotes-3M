@@ -1650,6 +1650,10 @@ class _PestanaPromocionesState extends State<_PestanaPromociones> {
   List<PromocionConProducto> _promociones = [];
   bool _cargando = true;
 
+  /// H13: crear, editar y desactivar promociones requiere promociones_editar.
+  bool get _puedeEditarPromos =>
+      AuthRepository.instance.tieneAcceso(PermisosVentanas.promocionesEditarKey);
+
   @override
   void initState() {
     super.initState();
@@ -1666,6 +1670,7 @@ class _PestanaPromocionesState extends State<_PestanaPromociones> {
   }
 
   Future<void> _abrirDialogoPromocion([PromocionConProducto? item]) async {
+    if (!_puedeEditarPromos) return;
     final guardado = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -1675,6 +1680,7 @@ class _PestanaPromocionesState extends State<_PestanaPromociones> {
   }
 
   Future<void> _desactivar(int idPromocion) async {
+    if (!_puedeEditarPromos) return;
     await CatalogosRepository.instance.desactivarPromocion(idPromocion);
     _cargar();
   }
@@ -1693,6 +1699,7 @@ class _PestanaPromocionesState extends State<_PestanaPromociones> {
               const SizedBox(width: 8),
               const Text('PROMOCIONES ACTIVAS', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               const Spacer(),
+              if (_puedeEditarPromos)
               ElevatedButton.icon(
                 onPressed: () => _abrirDialogoPromocion(),
                 icon: const Icon(Icons.add),
@@ -1771,6 +1778,7 @@ class _PestanaPromocionesState extends State<_PestanaPromociones> {
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
+                                    if (_puedeEditarPromos) ...[
                                     IconButton(
                                       icon: const Icon(Icons.edit_outlined, size: 18, color: AppColors.primary),
                                       onPressed: () => _abrirDialogoPromocion(p),
@@ -1779,6 +1787,7 @@ class _PestanaPromocionesState extends State<_PestanaPromociones> {
                                       icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.error),
                                       onPressed: () => _desactivar(pr.idPromocion),
                                     ),
+                                    ],
                                   ],
                                 ),
                               ),

@@ -14,8 +14,8 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 | H09 | Resuelto | `b080e73` |
 | H01 | Resuelto | `5fa7879` |
 | H02 | Resuelto | `0abbdf9` |
-| H14 | Resuelto | ver `git log --grep "fix(H14)"` |
-| H13 | Pendiente | |
+| H14 | Resuelto | `70b271b` |
+| H13 | Resuelto | ver `git log --grep "fix(H13)"` |
 | H06 | Pendiente | |
 | H12 | Pendiente | |
 | H15 | Pendiente | |
@@ -198,6 +198,33 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 **Verificación:** `flutter analyze` sin errores (51 avisos, sin cambios); `flutter test`: 61 pasan, los mismos 8 fallos previos.
 
 **Prueba manual sugerida:** poner `fecha_fin = NULL` a una promoción activa con `fecha_inicio` pasada y comprobar que se aplica en caja (local y nube).
+
+---
+
+## H13 — Los permisos de "ver" no restringían la navegación
+
+**Archivos:** `lib/models/permisos_ventanas.dart`, `lib/screens/home_screen.dart`, `lib/screens/ventas_view.dart`, `lib/screens/productos_view.dart`, `lib/screens/usuarios_view.dart`, `test/home_admin_guard_test.dart`.
+
+**Cambio:**
+- `PermisosVentanas`:
+  - claves nuevas `cortes_caja`, `movimientos_caja`, `promociones_editar` con getters (`cortesCaja`, `movimientosCaja`, `promocionesEditar`) y parámetros en `copyWith`;
+  - valores por defecto iguales al `DEFAULT` de la columna (`true`, `true`, `false`) en `_defaultPermisos()` y `cajero()`; `todos()` las pone en `true`. Si una clave falta en el JSON se toma el valor por defecto (vía `_normalizarPermisos`, como antes). `cajero()` ahora también declara `configuracion: false` de forma explícita (antes faltaba y valía `false` igual);
+  - `modulos`, `puedeAbrirModulo(modulo)` y `primerModulo`: reglas de la tabla del hallazgo (Ventas → `punto_venta`, Clientes → `clientes_ver`, Productos/Inventario → `inventario_ver`, Corte → `cortes_caja`, Reportes → `reportes_ver`, Configuración → `configuracion` o `usuarios_gestionar`).
+- `HomeScreen`:
+  - cada botón de módulo se oculta sin permiso;
+  - F1–F4 pasan por `_irAModulo`, que ignora el atajo si no hay permiso (en los dos manejadores de teclado). En el segundo manejador F2 abría `'Créditos'`, un módulo inexistente; ahora abre Clientes como el primero;
+  - al iniciar sesión se abre `primerModulo` en lugar de Ventas fijo; el área de trabajo (`_buildAreaTrabajo`) nunca muestra un módulo no permitido y, si el usuario no tiene ninguno, muestra "Tu usuario no tiene acceso a ningún módulo. Pide al administrador que te asigne permisos.";
+  - el botón *Mov. Caja* del indicador de turno se oculta y no abre el diálogo sin `movimientos_caja`;
+  - compatibilidad con `HomeScreen(userType: …)` sin usuario: `Administrador` recibe `todos()` y cualquier otro `cajero()` (antes un mapa vacío). La app real siempre pasa `usuario` desde el login.
+- `ventas_view.dart`: F7/F8 (y sus botones) sin `movimientos_caja` muestran "No tienes permiso para registrar entradas o salidas de efectivo." y no abren el diálogo.
+- `productos_view.dart` (pestaña Promociones): "Nueva Promoción", editar y desactivar se ocultan y se bloquean sin `promociones_editar`.
+- `usuarios_view.dart`: interruptores para `cortes_caja` y `movimientos_caja` (tarjeta Punto de Venta / Caja) y `promociones_editar` (tarjeta Inventario y Catálogo).
+
+**Pruebas:** `test/home_admin_guard_test.dart` reescrito (9 casos): valores por defecto de las claves nuevas, `todos()`, cajero sólo abre Ventas/Clientes/Productos/Inventario/Corte, primer módulo permitido, regla de Configuración, botón Configuración según permisos y por `userType`, **usuario sin `reportes_ver` no ve Reportes** y **usuario sin `punto_venta` no abre Ventas con F1**. Las dos pruebas que fallaban desde la línea base buscaban un botón "Usuarios" que no existe en la barra (Usuarios está dentro de Configuración); ahora verifican el botón Configuración.
+
+**Verificación:** `flutter analyze` sin errores (51 avisos, sin cambios); `flutter test`: 70 pasan, **6 fallos** (los 2 de `home_admin_guard_test.dart` quedaron resueltos; siguen los 5 de `usuarios_test.dart` y 1 de `ventas_tickets_test.dart` de la línea base).
+
+**Nota para el equipo:** usuarios existentes que sólo tienen los permisos por defecto (`punto_venta`) dejarán de ver Clientes, Productos, Inventario y Reportes, que antes abrían sin control. Revisar los permisos de cada usuario en Configuración > Usuarios después de instalar este cambio.
 
 ---
 
