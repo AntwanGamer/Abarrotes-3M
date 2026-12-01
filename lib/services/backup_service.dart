@@ -302,7 +302,7 @@ class BackupService {
 
           // Remover la columna ID autoincremental para evitar conflictos
           final mapLimpio = Map<String, dynamic>.from(fila);
-          final idCol = _obtenerColumnaId(tabla);
+          final idCol = obtenerColumnaId(tabla);
           mapLimpio.remove(idCol);
           mapLimpio['terminal_origen'] = terminalId;
 
@@ -335,7 +335,7 @@ class BackupService {
       for (final item in filasRaw) {
         if (item is! Map) continue;
         final fila = Map<String, dynamic>.from(item);
-        final idCol = _obtenerColumnaId(tabla);
+        final idCol = obtenerColumnaId(tabla);
         fila.remove(idCol);
 
         // Si la tabla tiene permisos_ventanas y viene como string, decodificar a Map
@@ -355,7 +355,9 @@ class BackupService {
     dev.log('[BackupService] ✅ Restauración en Supabase completada.');
   }
 
-  String _obtenerColumnaId(String tabla) {
+  /// Llave primaria autoincremental de cada tabla. Se descarta al restaurar
+  /// para que cada base asigne la suya (la identidad viaja en `uuid_sync`).
+  static String obtenerColumnaId(String tabla) {
     switch (tabla) {
       case 'tbl_usuarios':
         return 'id_usuario';
@@ -384,7 +386,7 @@ class BackupService {
       case 'tbl_abonos_clientes':
         return 'id_abono';
       case 'tbl_movimientos_inventario':
-        return 'id_movimiento';
+        return 'id_movimiento_inv';
       default:
         return 'id';
     }

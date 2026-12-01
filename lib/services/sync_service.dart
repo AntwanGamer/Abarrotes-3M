@@ -25,6 +25,10 @@ class SyncService {
 
   SyncService._();
 
+  /// Llave primaria real de `tbl_movimientos_inventario` (H08). La columna
+  /// `id_movimiento` es otra, nullable y sin secuencia; no debe usarse como PK.
+  static const String kardexIdColumn = 'id_movimiento_inv';
+
   late final DatabaseService _db;
   Timer? _timer;
   bool _syncing = false;
@@ -199,7 +203,7 @@ class SyncService {
     );
     await _pushTableWithFk(
       table: 'tbl_movimientos_inventario',
-      idColumn: 'id_movimiento',
+      idColumn: kardexIdColumn,
       fkMappings: {
         'id_producto': FkMapping(parentTable: 'tbl_productos', parentIdCol: 'id_producto'),
         'id_usuario': FkMapping(parentTable: 'tbl_usuarios', parentIdCol: 'id_usuario'),
@@ -460,7 +464,7 @@ class SyncService {
         'id_cliente', 'id_usuario', 'id_corte', 'id_forma_pago', 'monto',
         'saldo_posterior', 'fecha_registro', 'sincronizado', 'terminal_origen',
       ], timestampColumn: 'fecha_registro'),
-      _PullConfig('tbl_movimientos_inventario', 'id_movimiento', [
+      _PullConfig('tbl_movimientos_inventario', kardexIdColumn, [
         'id_producto', 'id_usuario', 'tipo_movimiento', 'cantidad',
         'existencia_anterior', 'existencia_nueva', 'id_referencia', 'motivo',
         'fecha_registro', 'sincronizado', 'terminal_origen',

@@ -7,8 +7,8 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 
 | # | Estado | Commit |
 |---|---|---|
-| H07 | Resuelto | ver `git log --grep "fix(H07)"` |
-| H08 | Pendiente | |
+| H07 | Resuelto | `8c26a36` |
+| H08 | Resuelto | ver `git log --grep "fix(H08)"` |
 | H10 | Pendiente | |
 | H11 | Pendiente | |
 | H09 | Pendiente | |
@@ -55,6 +55,33 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 
 ---
 
+## H08 — PK del Kardex mal declarada en sincronización y respaldo
+
+**Archivos:** `lib/services/sync_service.dart`, `lib/services/backup_service.dart`.
+
+**Cambio:**
+- `SyncService.kardexIdColumn = 'id_movimiento_inv'` (constante nueva) se usa en `_push()` (`_pushTableWithFk`) y en `_pull()` (`_PullConfig`) para `tbl_movimientos_inventario`. Antes ambos declaraban `id_movimiento`.
+- `BackupService._obtenerColumnaId` pasa a ser `static obtenerColumnaId` (sin cambio de lógica, sólo para poder probarlo) y devuelve `id_movimiento_inv` para el Kardex. Se usa en la restauración local y en la de Supabase.
+- La columna `id_movimiento` no se toca.
+
+**Resultado:** al subir, descargar o restaurar movimientos de inventario se descarta `id_movimiento_inv` y cada base asigna el suyo. El PULL además ordena por la PK real.
+
+**Pruebas nuevas:** `test/kardex_pk_test.dart` (3 casos: constante de sync, columna del respaldo igual a la de sync, ninguna de las 14 tablas cae en el valor por defecto `'id'`).
+
+**Verificación:** `flutter analyze` sin errores (52 avisos, igual que la línea base); `flutter test`: 25 pasan, los mismos 8 fallos previos.
+
+---
+
 ## Notas para el equipo (fuera del código)
+
+### H08 — Secuencia local del Kardex (no se ejecutó)
+Si antes de este cambio ya se copiaron `id_movimiento_inv` entre bases (por PULL o restauración), sincronizar la secuencia local en cada caja con:
+
+```sql
+SELECT setval(pg_get_serial_sequence('tbl_movimientos_inventario','id_movimiento_inv'),
+              (SELECT MAX(id_movimiento_inv) FROM tbl_movimientos_inventario));
+```
+
+Ejecutarlo también en Supabase si hubo restauraciones hacia la nube.
 
 _Se completan conforme avancen H08, H15, H16 y H03._
