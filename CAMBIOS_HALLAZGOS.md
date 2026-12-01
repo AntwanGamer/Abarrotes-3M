@@ -10,8 +10,8 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 | H07 | Resuelto | `8c26a36` |
 | H08 | Resuelto | `bc0c665` |
 | H10 | Resuelto | `ddf1a6d` |
-| H11 | Resuelto | ver `git log --grep "fix(H11)"` |
-| H09 | Pendiente | |
+| H11 | Resuelto | `622169a` |
+| H09 | Resuelto | ver `git log --grep "fix(H09)"` |
 | H01 | Pendiente | |
 | H02 | Pendiente | |
 | H14 | Pendiente | |
@@ -112,6 +112,29 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 **Verificación:** `flutter analyze` sin errores (52 avisos, igual que la línea base); `flutter test`: 38 pasan, los mismos 8 fallos previos.
 
 **Nota:** la marca usa el reloj de la caja. Si la hora de Windows de la caja está mal, el margen de 2 minutos no lo compensa; conviene tener la sincronización de hora de Windows activa.
+
+---
+
+## H09 — El PULL no traducía las llaves foráneas a ids locales
+
+**Archivos:** `lib/services/sync_fk.dart` (nuevo), `lib/services/sync_service.dart`.
+
+**Cambio:**
+- `FkMapping` se movió a `sync_fk.dart` (se reexporta desde `sync_service.dart`, así que los imports existentes siguen funcionando) y ganó la opción `referenciaSuave` para referencias sin restricción FK.
+- Nueva clase `TraductorFk`: traduce cada FK de una fila pasando por el `uuid_sync` del padre (id origen → uuid → id destino), con caché `idOrigen → idDestino` por tabla padre durante el ciclo. Recibe las búsquedas como funciones, así que se prueba sin base de datos.
+- Nueva constante `SyncService.fkPorTabla`: las relaciones FK de cada tabla, las mismas que antes estaban escritas dentro de `_push()`. Ahora las usan **el PUSH y el PULL** (`PullConfig.fkMappings` las toma de ahí).
+- **PULL** (`_pullTable`): antes del `INSERT … ON CONFLICT`, traduce las FK de ids de Supabase a ids locales. Si un padre todavía no existe en local, **omite la fila** en este ciclo y reporta su fecha; `_pull()` guarda `min(marca, fila omitida más antigua − 1 ms)` (usa `MarcaPull.paraGuardar` de H11) para que se reintente.
+- **Kardex `id_referencia`:** con `SyncFk.paraFila`, cuando `tipo_movimiento` es `Venta` o `Cancelacion` se trata como FK hacia `tbl_ventas.id_venta`; con otros tipos se deja como venga. Si la venta referida no existe ni en la base de origen, se manda `null` en lugar de detener la fila.
+- **PUSH:** usa el mismo traductor (id local → uuid local → id en Supabase), así que también gana la caché y la traducción de `id_referencia`. **Por qué también en el PUSH:** si el PUSH siguiera subiendo `id_referencia` con el id local, el PULL de esa misma fila (que vuelve a bajar porque su fecha es reciente) lo interpretaría como id de Supabase y lo ligaría a otra venta. El comportamiento del PUSH con las FK normales no cambia.
+
+**Pruebas nuevas:** `test/sync_fk_test.dart` (10 casos): detalle ligado a la venta local correcta con ids distintos en cada base, omisión por padre ausente, FK obligatoria nula, caché (1 consulta para 5 filas), `id_referencia` traducida en `Venta` y `Cancelacion`, intacta en otros tipos, nula si la venta no existe en origen, y consistencia entre las FK del PULL, del PUSH y las columnas descargadas.
+
+**Verificación:** `flutter analyze` sin errores (51 avisos: desapareció el aviso de variable `uuid` sin uso en `_pullTable`); `flutter test`: 48 pasan, los mismos 8 fallos previos.
+
+**Notas:**
+- Con caché fría, cada FK distinta cuesta dos consultas (una a Supabase y una local). El primer PULL completo después del cambio será más lento; los siguientes son incrementales (H10/H11).
+- Las filas locales que ya se descargaron **antes** de este cambio con ids de Supabase sin traducir no se corrigen solas: sólo se reescriben cuando la fila vuelve a bajar. Si se detectan ventas con detalle o pagos cruzados, conviene revisarlas comparando por `uuid_sync`.
+- Prueba manual sugerida: con ids distintos en local y nube para la misma venta, hacer un PULL y comprobar por `uuid_sync` que detalle, pagos y Kardex locales quedan ligados a la venta local correcta.
 
 ---
 

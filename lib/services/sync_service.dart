@@ -6,7 +6,10 @@ import 'package:postgres/postgres.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'database_service.dart';
+import 'sync_fk.dart';
 import 'sync_marca_tiempo.dart';
+
+export 'sync_fk.dart' show FkMapping;
 
 /// Motor de sincronización bidireccional entre PostgreSQL local y Supabase.
 ///
@@ -29,6 +32,48 @@ class SyncService {
   /// Llave primaria real de `tbl_movimientos_inventario` (H08). La columna
   /// `id_movimiento` es otra, nullable y sin secuencia; no debe usarse como PK.
   static const String kardexIdColumn = 'id_movimiento_inv';
+
+  /// FKs de cada tabla hacia su padre. Las usan el PUSH (id local → nube) y
+  /// el PULL (id nube → local, H09), siempre pasando por el `uuid_sync` del padre.
+  static const Map<String, Map<String, FkMapping>> fkPorTabla = {
+    'tbl_productos': {
+      'id_departamento': FkMapping(parentTable: 'tbl_departamentos', parentIdCol: 'id_departamento'),
+    },
+    'tbl_cortes_caja': {
+      'id_usuario': FkMapping(parentTable: 'tbl_usuarios', parentIdCol: 'id_usuario'),
+    },
+    'tbl_promociones': {
+      'id_producto': FkMapping(parentTable: 'tbl_productos', parentIdCol: 'id_producto'),
+    },
+    'tbl_movimientos_caja': {
+      'id_corte': FkMapping(parentTable: 'tbl_cortes_caja', parentIdCol: 'id_corte'),
+      'id_usuario': FkMapping(parentTable: 'tbl_usuarios', parentIdCol: 'id_usuario'),
+    },
+    'tbl_ventas': {
+      'id_usuario': FkMapping(parentTable: 'tbl_usuarios', parentIdCol: 'id_usuario'),
+      'id_cliente': FkMapping(parentTable: 'tbl_clientes', parentIdCol: 'id_cliente', nullable: true),
+      'id_corte': FkMapping(parentTable: 'tbl_cortes_caja', parentIdCol: 'id_corte', nullable: true),
+    },
+    'tbl_detalle_ventas': {
+      'id_venta': FkMapping(parentTable: 'tbl_ventas', parentIdCol: 'id_venta'),
+      'id_producto': FkMapping(parentTable: 'tbl_productos', parentIdCol: 'id_producto'),
+      'id_promocion': FkMapping(parentTable: 'tbl_promociones', parentIdCol: 'id_promocion', nullable: true),
+    },
+    'tbl_pagos_venta': {
+      'id_venta': FkMapping(parentTable: 'tbl_ventas', parentIdCol: 'id_venta'),
+      'id_forma_pago': FkMapping(parentTable: 'tbl_formas_pago', parentIdCol: 'id_forma_pago'),
+    },
+    'tbl_abonos_clientes': {
+      'id_cliente': FkMapping(parentTable: 'tbl_clientes', parentIdCol: 'id_cliente'),
+      'id_usuario': FkMapping(parentTable: 'tbl_usuarios', parentIdCol: 'id_usuario'),
+      'id_corte': FkMapping(parentTable: 'tbl_cortes_caja', parentIdCol: 'id_corte', nullable: true),
+      'id_forma_pago': FkMapping(parentTable: 'tbl_formas_pago', parentIdCol: 'id_forma_pago'),
+    },
+    'tbl_movimientos_inventario': {
+      'id_producto': FkMapping(parentTable: 'tbl_productos', parentIdCol: 'id_producto'),
+      'id_usuario': FkMapping(parentTable: 'tbl_usuarios', parentIdCol: 'id_usuario'),
+    },
+  };
 
   /// Tablas a bajar en orden de dependencias (14 tablas).
   static const List<PullConfig> tablasPull = [
@@ -106,6 +151,8 @@ class SyncService {
   ];
 
   late final DatabaseService _db;
+  late TraductorFk _traductorPush;
+  late TraductorFk _traductorPull;
   Timer? _timer;
   bool _syncing = false;
 
@@ -199,6 +246,11 @@ class SyncService {
   /// respetando el orden de dependencias de FK.
   Future<void> _push() async {
     dev.log('[SyncService] ⬆️ PUSH iniciado (14 tablas)...');
+    _traductorPush = TraductorFk(
+      uuidEnOrigen: _uuidLocal,
+      idEnDestino: _idRemoto,
+      etiqueta: 'SyncService PUSH',
+    );
 
     // Nivel 1: Tablas catálogo/maestras sin FK externas
     await _pushTable(table: 'tbl_usuarios', idColumn: 'id_usuario', uuidColumn: 'uuid_sync');
@@ -211,79 +263,42 @@ class SyncService {
     await _pushTableWithFk(
       table: 'tbl_productos',
       idColumn: 'id_producto',
-      fkMappings: {
-        'id_departamento': FkMapping(parentTable: 'tbl_departamentos', parentIdCol: 'id_departamento'),
-      },
     );
     await _pushTableWithFk(
       table: 'tbl_cortes_caja',
       idColumn: 'id_corte',
-      fkMappings: {
-        'id_usuario': FkMapping(parentTable: 'tbl_usuarios', parentIdCol: 'id_usuario'),
-      },
     );
 
     // Nivel 3: Promociones, Movimientos de Caja y Ventas
     await _pushTableWithFk(
       table: 'tbl_promociones',
       idColumn: 'id_promocion',
-      fkMappings: {
-        'id_producto': FkMapping(parentTable: 'tbl_productos', parentIdCol: 'id_producto'),
-      },
     );
     await _pushTableWithFk(
       table: 'tbl_movimientos_caja',
       idColumn: 'id_movimiento_caja',
-      fkMappings: {
-        'id_corte': FkMapping(parentTable: 'tbl_cortes_caja', parentIdCol: 'id_corte'),
-        'id_usuario': FkMapping(parentTable: 'tbl_usuarios', parentIdCol: 'id_usuario'),
-      },
     );
     await _pushTableWithFk(
       table: 'tbl_ventas',
       idColumn: 'id_venta',
-      fkMappings: {
-        'id_usuario': FkMapping(parentTable: 'tbl_usuarios', parentIdCol: 'id_usuario'),
-        'id_cliente': FkMapping(parentTable: 'tbl_clientes', parentIdCol: 'id_cliente', nullable: true),
-        'id_corte': FkMapping(parentTable: 'tbl_cortes_caja', parentIdCol: 'id_corte', nullable: true),
-      },
     );
 
     // Nivel 4: Detalle de Ventas, Pagos de Venta, Abonos y Kardex
     await _pushTableWithFk(
       table: 'tbl_detalle_ventas',
       idColumn: 'id_detalle_venta',
-      fkMappings: {
-        'id_venta': FkMapping(parentTable: 'tbl_ventas', parentIdCol: 'id_venta'),
-        'id_producto': FkMapping(parentTable: 'tbl_productos', parentIdCol: 'id_producto'),
-        'id_promocion': FkMapping(parentTable: 'tbl_promociones', parentIdCol: 'id_promocion', nullable: true),
-      },
     );
     await _pushTableWithFk(
       table: 'tbl_pagos_venta',
       idColumn: 'id_pago_venta',
-      fkMappings: {
-        'id_venta': FkMapping(parentTable: 'tbl_ventas', parentIdCol: 'id_venta'),
-        'id_forma_pago': FkMapping(parentTable: 'tbl_formas_pago', parentIdCol: 'id_forma_pago'),
-      },
     );
     await _pushTableWithFk(
       table: 'tbl_abonos_clientes',
       idColumn: 'id_abono',
-      fkMappings: {
-        'id_cliente': FkMapping(parentTable: 'tbl_clientes', parentIdCol: 'id_cliente'),
-        'id_usuario': FkMapping(parentTable: 'tbl_usuarios', parentIdCol: 'id_usuario'),
-        'id_corte': FkMapping(parentTable: 'tbl_cortes_caja', parentIdCol: 'id_corte', nullable: true),
-        'id_forma_pago': FkMapping(parentTable: 'tbl_formas_pago', parentIdCol: 'id_forma_pago'),
-      },
     );
     await _pushTableWithFk(
       table: 'tbl_movimientos_inventario',
       idColumn: kardexIdColumn,
-      fkMappings: {
-        'id_producto': FkMapping(parentTable: 'tbl_productos', parentIdCol: 'id_producto'),
-        'id_usuario': FkMapping(parentTable: 'tbl_usuarios', parentIdCol: 'id_usuario'),
-      },
     );
 
     dev.log('[SyncService] ⬆️ PUSH completado.');
@@ -337,8 +352,8 @@ class SyncService {
   Future<void> _pushTableWithFk({
     required String table,
     required String idColumn,
-    required Map<String, FkMapping> fkMappings,
   }) async {
+    final fkMappings = fkPorTabla[table] ?? const <String, FkMapping>{};
     try {
       final result = await _db.query(
         'SELECT * FROM $table WHERE sincronizado = FALSE',
@@ -355,51 +370,11 @@ class SyncService {
         // Remover el ID local
         map.remove(idColumn);
 
-        // Resolver cada FK: buscar el uuid_sync del padre local,
-        // luego buscar el ID remoto en Supabase por ese uuid.
-        bool fkResuelta = true;
-        for (final entry in fkMappings.entries) {
-          final fkColumnName = entry.key;      // e.g. 'id_usuario'
-          final fkInfo = entry.value;
-          final localFkValue = map[fkColumnName];
-
-          if (localFkValue == null) {
-            if (fkInfo.nullable) continue;
-            fkResuelta = false;
-            break;
-          }
-
-          // Buscar uuid_sync del padre en la BD local
-          final parentResult = await _db.query(
-            'SELECT uuid_sync FROM ${fkInfo.parentTable} WHERE ${fkInfo.parentIdCol} = @id LIMIT 1',
-            params: {'id': localFkValue},
-          );
-
-          if (parentResult.isEmpty) {
-            dev.log('[SyncService] ⚠️ FK padre no encontrado: ${fkInfo.parentTable}.${fkInfo.parentIdCol} = $localFkValue');
-            fkResuelta = false;
-            break;
-          }
-
-          final parentUuid = parentResult.first.toColumnMap()['uuid_sync'] as String;
-
-          // Buscar el ID remoto en Supabase por uuid_sync
-          final remoteParent = await _db.supabase
-              .from(fkInfo.parentTable)
-              .select(fkInfo.parentIdCol)
-              .eq('uuid_sync', parentUuid)
-              .limit(1)
-              .maybeSingle();
-
-          if (remoteParent == null) {
-            dev.log('[SyncService] ⚠️ FK padre no encontrado en Supabase: ${fkInfo.parentTable}.uuid_sync = $parentUuid');
-            fkResuelta = false;
-            break;
-          }
-
-          // Reemplazar el ID local con el ID remoto
-          map[fkColumnName] = remoteParent[fkInfo.parentIdCol];
-        }
+        // Resolver cada FK: id local → uuid_sync del padre local → id en Supabase.
+        final fkResuelta = await _traductorPush.traducir(
+          map,
+          SyncFk.paraFila(table, map, fkMappings),
+        );
 
         if (!fkResuelta) {
           dev.log('[SyncService] ⏭️ Saltando registro de $table (FK no resuelta): $uuid');
@@ -480,10 +455,21 @@ class SyncService {
     }
     final lastPull = MarcaPull.paraConsulta(prefs.getString(MarcaPull.clave));
 
+    _traductorPull = TraductorFk(
+      uuidEnOrigen: _uuidRemoto,
+      idEnDestino: _idLocal,
+      etiqueta: 'SyncService PULL',
+    );
+
     var cicloCompleto = true;
+    DateTime? omitidaMasAntigua;
     for (final config in tablasPull) {
-      final ok = await _pullTable(config, lastPull);
-      if (!ok) cicloCompleto = false;
+      final r = await _pullTable(config, lastPull);
+      if (!r.ok) cicloCompleto = false;
+      final o = r.omitidaMasAntigua;
+      if (o != null && (omitidaMasAntigua == null || o.isBefore(omitidaMasAntigua))) {
+        omitidaMasAntigua = o;
+      }
     }
 
     if (!cicloCompleto) {
@@ -493,14 +479,20 @@ class SyncService {
       return;
     }
 
-    await prefs.setString(MarcaPull.clave, MarcaPull.paraGuardar(inicioCiclo));
+    // Las filas omitidas por FK sin resolver (H09) se reintentan en el siguiente ciclo.
+    await prefs.setString(
+      MarcaPull.clave,
+      MarcaPull.paraGuardar(inicioCiclo, omitidaMasAntigua: omitidaMasAntigua),
+    );
 
     dev.log('[SyncService] ⬇️ PULL completado.');
   }
 
   /// Descarga y aplica registros de una tabla específica.
-  /// Devuelve `false` si hubo un error, para no avanzar `last_pull_timestamp`.
-  Future<bool> _pullTable(PullConfig config, String lastPull) async {
+  /// Indica si hubo un error (para no avanzar `last_pull_timestamp`) y la
+  /// fecha de la fila más antigua omitida por FK sin resolver (H09).
+  Future<_ResultadoPullTabla> _pullTable(PullConfig config, String lastPull) async {
+    DateTime? omitidaMasAntigua;
     try {
       // Consultar registros modificados después del último pull
       final List<dynamic> remoteRows;
@@ -517,13 +509,26 @@ class SyncService {
             .order(config.idColumn);
       }
 
-      if (remoteRows.isEmpty) return true;
+      if (remoteRows.isEmpty) return const _ResultadoPullTabla(true);
 
       dev.log('[SyncService] ⬇️ ${config.table}: ${remoteRows.length} registros nuevos/actualizados');
 
       for (final remoteRow in remoteRows) {
         final uuid = remoteRow['uuid_sync'] as String;
         final map = Map<String, dynamic>.from(remoteRow);
+
+        // H09: traducir las FK de ids de Supabase a ids locales.
+        final fks = SyncFk.paraFila(config.table, map, config.fkMappings);
+        if (fks.isNotEmpty && !await _traductorPull.traducir(map, fks)) {
+          dev.log('[SyncService] ⏭️ PULL ${config.table}: fila omitida (FK no resuelta): $uuid');
+          final ts = config.timestampColumn == null
+              ? null
+              : MarcaPull.leer(remoteRow[config.timestampColumn]?.toString());
+          if (ts != null && (omitidaMasAntigua == null || ts.isBefore(omitidaMasAntigua))) {
+            omitidaMasAntigua = ts;
+          }
+          continue;
+        }
 
         // Construir las columnas de SET para el ON CONFLICT DO UPDATE
         // Excluimos explícitamente sincronizado, uuid_sync y la PK para evitar error 42601
@@ -563,30 +568,59 @@ class SyncService {
 
         await _db.query(sql, params: params);
       }
-      return true;
+      return _ResultadoPullTabla(true, omitidaMasAntigua);
     } catch (e) {
       dev.log('[SyncService] ❌ Error en PULL ${config.table}: $e');
-      return false;
+      return _ResultadoPullTabla(false, omitidaMasAntigua);
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Búsquedas de padres para traducir FK (H09)
+  // ---------------------------------------------------------------------------
+
+  Future<String?> _uuidLocal(String tabla, String idCol, Object id) async {
+    final r = await _db.query(
+      'SELECT uuid_sync FROM $tabla WHERE $idCol = @id LIMIT 1',
+      params: {'id': id},
+    );
+    if (r.isEmpty) return null;
+    return r.first.toColumnMap()['uuid_sync']?.toString();
+  }
+
+  Future<Object?> _idLocal(String tabla, String idCol, String uuid) async {
+    final r = await _db.query(
+      'SELECT $idCol FROM $tabla WHERE uuid_sync = @uuid LIMIT 1',
+      params: {'uuid': uuid},
+    );
+    if (r.isEmpty) return null;
+    return r.first.toColumnMap()[idCol];
+  }
+
+  Future<String?> _uuidRemoto(String tabla, String idCol, Object id) async {
+    final r = await _db.supabase
+        .from(tabla)
+        .select('uuid_sync')
+        .eq(idCol, id)
+        .limit(1)
+        .maybeSingle();
+    return r?['uuid_sync']?.toString();
+  }
+
+  Future<Object?> _idRemoto(String tabla, String idCol, String uuid) async {
+    final r = await _db.supabase
+        .from(tabla)
+        .select(idCol)
+        .eq('uuid_sync', uuid)
+        .limit(1)
+        .maybeSingle();
+    return r?[idCol];
   }
 }
 
 // =============================================================================
 // Modelos auxiliares internos
 // =============================================================================
-
-/// Mapeo de una FK hacia su tabla padre.
-class FkMapping {
-  final String parentTable;
-  final String parentIdCol;
-  final bool nullable;
-
-  const FkMapping({
-    required this.parentTable,
-    required this.parentIdCol,
-    this.nullable = false,
-  });
-}
 
 /// Configuración para hacer PULL de una tabla.
 class PullConfig {
@@ -601,5 +635,16 @@ class PullConfig {
     this.updateColumns, {
     this.timestampColumn = 'fecha_actualizacion',
   });
+
+  /// FKs a traducir de ids de Supabase a ids locales (H09); las mismas del PUSH.
+  Map<String, FkMapping> get fkMappings =>
+      SyncService.fkPorTabla[table] ?? const <String, FkMapping>{};
+}
+
+/// Resultado de descargar una tabla.
+class _ResultadoPullTabla {
+  final bool ok;
+  final DateTime? omitidaMasAntigua;
+  const _ResultadoPullTabla(this.ok, [this.omitidaMasAntigua]);
 }
 
