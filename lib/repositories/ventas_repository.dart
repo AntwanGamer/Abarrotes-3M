@@ -1,6 +1,7 @@
 import 'dart:developer' as dev;
 import 'package:postgres/postgres.dart';
 
+import '../models/folio_venta.dart';
 import '../models/helpers.dart';
 import '../models/venta.dart';
 import '../models/venta_detalle.dart';
@@ -72,7 +73,7 @@ class VentasRepository {
   }
 
   /// Registra una venta completa (en transacción local o directo en Supabase):
-  /// 1. Genera `folio_ticket` (ej. `T-000001`) e inserta en `tbl_ventas`.
+  /// 1. Genera `folio_ticket` por terminal (ej. `T-CAJA_01-000001`, ver [FolioVenta]) e inserta en `tbl_ventas`.
   /// 2. Inserta cada línea en `tbl_detalle_ventas`.
   /// 3. Inserta cada forma de pago en `tbl_pagos_venta`.
   /// 4. Para productos con `usa_inventario = TRUE`, registra Kardex en `tbl_movimientos_inventario`
@@ -96,15 +97,23 @@ class VentasRepository {
     if (_db.isCloudOnlyMode) {
       final now = DateTime.now().toIso8601String();
 
-      // 1. Folio secuencial
-      final lastV = await _db.supabase
+      // 1. Folio consecutivo por terminal (H06). Se toman los folios más
+      // recientes con el prefijo de esta terminal y se calcula el máximo
+      // numérico; `like` puede traer de más (`_` es comodín), por eso se
+      // vuelve a filtrar con la expresión regular exacta en FolioVenta.
+      final recientes = await _db.supabase
           .from('tbl_ventas')
-          .select('id_venta')
-          .order('id_venta', ascending: false)
-          .limit(1)
-          .maybeSingle();
-      final nextId = (lastV != null ? parseIntSafe(lastV['id_venta']) : 0) + 1;
-      final folioTicket = 'T-${nextId.toString().padLeft(6, '0')}';
+          .select('folio_ticket')
+          .like('folio_ticket', '${FolioVenta.prefijo(terminalId)}%')
+          .order('fecha_registro', ascending: false)
+          .limit(50);
+      final folioTicket = FolioVenta.formatear(
+        terminalId,
+        FolioVenta.siguiente(
+          (recientes as List).map((r) => '${(r as Map)['folio_ticket'] ?? ''}'),
+          terminalId,
+        ),
+      );
 
       // 2. Insertar venta
       final ventaInsert = {
@@ -234,12 +243,23 @@ class VentasRepository {
     }
 
     return _db.transaction<int>((session) async {
-      // 1. Generar folio_ticket secuencial
-      final seqRes = await session.execute(
-        Sql.named('SELECT COALESCE(MAX(id_venta), 0) + 1 AS next_id FROM tbl_ventas'),
+      // 1. Folio consecutivo por terminal (H06). El candado transaccional
+      // evita que dos ventas simultáneas tomen el mismo número; se libera
+      // solo al terminar la transacción.
+      await session.execute(
+        Sql.named('SELECT 1 FROM pg_advisory_xact_lock(@llave)'),
+        parameters: {'llave': FolioVenta.llaveCandado},
       );
-      final nextId = parseIntSafe(seqRes.first.toColumnMap()['next_id']);
-      final folioTicket = 'T-${nextId.toString().padLeft(6, '0')}';
+      // Máximo numérico del sufijo entre los folios de esta terminal con el
+      // formato nuevo; los folios anteriores (`T-000123`) no coinciden.
+      final seqRes = await session.execute(
+        Sql.named('''SELECT COALESCE(MAX(CAST(substring(folio_ticket FROM '([0-9]+)\$') AS BIGINT)), 0) + 1 AS siguiente
+             FROM tbl_ventas
+             WHERE folio_ticket ~ @patron'''),
+        parameters: {'patron': FolioVenta.patron(terminalId)},
+      );
+      final siguiente = parseIntSafe(seqRes.first.toColumnMap()['siguiente']);
+      final folioTicket = FolioVenta.formatear(terminalId, siguiente);
 
       // 2. Insertar cabecera en tbl_ventas
       final ventaResult = await session.execute(

@@ -15,8 +15,8 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 | H01 | Resuelto | `5fa7879` |
 | H02 | Resuelto | `0abbdf9` |
 | H14 | Resuelto | `70b271b` |
-| H13 | Resuelto | ver `git log --grep "fix(H13)"` |
-| H06 | Pendiente | |
+| H13 | Resuelto | `ffca336` |
+| H06 | Resuelto | ver `git log --grep "fix(H06)"` |
 | H12 | Pendiente | |
 | H15 | Pendiente | |
 | H16 | Pendiente | |
@@ -225,6 +225,30 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 **Verificación:** `flutter analyze` sin errores (51 avisos, sin cambios); `flutter test`: 70 pasan, **6 fallos** (los 2 de `home_admin_guard_test.dart` quedaron resueltos; siguen los 5 de `usuarios_test.dart` y 1 de `ventas_tickets_test.dart` de la línea base).
 
 **Nota para el equipo:** usuarios existentes que sólo tienen los permisos por defecto (`punto_venta`) dejarán de ver Clientes, Productos, Inventario y Reportes, que antes abrían sin control. Revisar los permisos de cada usuario en Configuración > Usuarios después de instalar este cambio.
+
+---
+
+## H06 — El folio se calculaba como `MAX(id_venta) + 1`
+
+**Archivos:** `lib/models/folio_venta.dart` (nuevo), `lib/repositories/ventas_repository.dart`.
+
+**Cambio:**
+- Nuevo formato por terminal: `T-<TERMINAL_ID>-000001` (por ejemplo `T-CAJA_01-000001`), con la clase pura `FolioVenta`:
+  - `terminalNormalizada`: mayúsculas, sólo `A-Z 0-9 _ -`, y recorte a **11 caracteres** porque `tbl_ventas.folio_ticket` es `VARCHAR(20)` (`T-` + 11 + `-` + 6 dígitos = 20);
+  - `prefijo`, `patron` (`^T-<ID>-[0-9]+$`), `formatear`, `consecutivo` y `siguiente` (máximo **numérico** del sufijo + 1).
+- `registrarVenta()`, rama **local**: dentro de la transacción toma `pg_advisory_xact_lock(330106)` y calcula `MAX(CAST(substring(folio_ticket FROM '([0-9]+)$') AS BIGINT)) + 1` sólo sobre `folio_ticket ~ '^T-<ID>-[0-9]+$'`. Ya no usa `id_venta`.
+- `registrarVenta()`, rama **nube**: toma los 50 folios más recientes (`fecha_registro`) con el prefijo de la terminal (`like`), vuelve a filtrarlos con la expresión exacta (en `like` el `_` es comodín) y calcula el siguiente con `FolioVenta.siguiente`.
+- **Folios existentes:** no se modifican. Los del formato anterior (`T-000123`) no coinciden con el patrón y se ignoran; la primera venta con el cambio será `T-<ID>-000001`.
+- Revisión de dónde se muestra o busca el folio: `ticket_dialog.dart` (encabezado y "Ticket: …"), `ventas_view.dart` (lista, detalle y cancelación), `configuracion_view.dart` (reimpresión) y `reportes_view.dart` muestran el texto completo sin recortarlo; `facturas_view.dart` busca con `ILIKE '%…%'`, que funciona igual con el formato nuevo. No hubo que cambiarlos.
+
+**Pruebas nuevas:** `test/folio_venta_test.dart` (8 casos): formato, terminales distintas, máximo numérico, folios anteriores y de otras terminales ignorados (incluido `T-CAJAX01-…`, que `like` sí traería), inicio en 1, paso de 999999 a 1000000, normalización y largo máximo de 20, y patrón igual al de la consulta SQL.
+
+**Verificación:** `flutter analyze` sin errores (51 avisos, sin cambios); `flutter test`: 78 pasan, los mismos 6 fallos previos. Además se ejecutaron el candado y la consulta del folio contra la base local dentro de una transacción con `ROLLBACK` (no se escribió nada): con `T-000123`, `T-CAJA_01-000007`, `T-CAJA_01-000012`, `T-CAJA_02-000099` y `T-CAJAX01-000500` devuelve 13.
+
+**Notas para el equipo:**
+- Cada caja debe tener un `TERMINAL_ID` distinto **en sus primeros 11 caracteres** (hoy la caja usa uno de 7).
+- Con un `TERMINAL_ID` de 11 caracteres el folio llega a 20; a partir del consecutivo 1 000 000 ya no cabría. Con el `TERMINAL_ID` actual cabe hasta el 9 999 999.
+- En Modo Solo Nube, si la caja tiene ventas locales todavía sin subir, el folio calculado en la nube puede repetir uno de ellos; esa venta local fallaría al subir por `UNIQUE`. Era igual con el cálculo anterior y se evita sincronizando antes de trabajar sólo en la nube.
 
 ---
 
