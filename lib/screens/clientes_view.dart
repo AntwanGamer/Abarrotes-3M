@@ -931,58 +931,116 @@ class _DialogoEstadoCuentaState extends State<_DialogoEstadoCuenta> {
                   ? const Center(child: CircularProgressIndicator())
                   : _movimientos.isEmpty
                       ? const Center(child: Text('Sin compras a crédito ni abonos registrados.'))
-                      : SingleChildScrollView(
-                          child: SizedBox(
-                            width: double.infinity,
-                            child: DataTable(
-                              showCheckboxColumn: false,
-                              headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
-                              columns: const [
-                                DataColumn(label: Text('Fecha / Hora')),
-                                DataColumn(label: Text('Movimiento')),
-                                DataColumn(label: Text('Monto')),
-                                DataColumn(label: Text('Saldo Resultante')),
-                                DataColumn(label: Text('Forma / Cajero')),
-                              ],
-                              rows: _movimientos.map((m) {
-                                final esVenta = m.tipo == 'VENTA';
-                                final fStr = '${m.fecha.day.toString().padLeft(2, '0')}/${m.fecha.month.toString().padLeft(2, '0')}/${m.fecha.year} '
-                                    '${m.fecha.hour.toString().padLeft(2, '0')}:${m.fecha.minute.toString().padLeft(2, '0')}';
-
-                                return DataRow(
-                                  onSelectChanged: esVenta ? (_) => _verTicket(m.idReferencia) : null,
-                                  cells: [
-                                    DataCell(Text(fStr)),
-                                    DataCell(
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                        decoration: BoxDecoration(
-                                          color: esVenta ? Colors.orange.shade50 : Colors.green.shade50,
-                                          borderRadius: BorderRadius.circular(4),
-                                        ),
-                                        child: Text(
-                                          m.tipo,
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            color: esVenta ? Colors.deepOrange : Colors.green.shade800,
+                      : SizedBox(
+                          width: double.infinity,
+                          child: Card(
+                            elevation: 1,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            child: LayoutBuilder(
+                              builder: (context, constraints) {
+                                final tableWidth = constraints.maxWidth < 700 ? 700.0 : constraints.maxWidth;
+                                return SingleChildScrollView(
+                                  child: SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    child: SizedBox(
+                                      width: tableWidth,
+                                      child: DataTable(
+                                        showCheckboxColumn: false,
+                                        headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
+                                        headingRowHeight: 44,
+                                        dataRowMinHeight: 52,
+                                        dataRowMaxHeight: 64,
+                                        horizontalMargin: 12,
+                                        columnSpacing: 16,
+                                        columns: const [
+                                          DataColumn(
+                                            columnWidth: FixedColumnWidth(125),
+                                            label: Text('Fecha / Hora', style: TextStyle(fontWeight: FontWeight.bold)),
                                           ),
-                                        ),
+                                          DataColumn(
+                                            columnWidth: FixedColumnWidth(100),
+                                            label: Text('Movimiento', style: TextStyle(fontWeight: FontWeight.bold)),
+                                          ),
+                                          DataColumn(
+                                            columnWidth: FixedColumnWidth(105),
+                                            label: Align(
+                                              alignment: Alignment.centerRight,
+                                              child: Text('Monto', style: TextStyle(fontWeight: FontWeight.bold)),
+                                            ),
+                                          ),
+                                          DataColumn(
+                                            columnWidth: FixedColumnWidth(135),
+                                            label: Align(
+                                              alignment: Alignment.centerRight,
+                                              child: Text('Saldo Resultante', style: TextStyle(fontWeight: FontWeight.bold)),
+                                            ),
+                                          ),
+                                          DataColumn(
+                                            columnWidth: FlexColumnWidth(),
+                                            label: Text('Forma / Cajero', style: TextStyle(fontWeight: FontWeight.bold)),
+                                          ),
+                                        ],
+                                        rows: _movimientos.map((m) {
+                                          final esVenta = m.tipo == 'VENTA';
+                                          final fecha = '${m.fecha.day.toString().padLeft(2, '0')}/${m.fecha.month.toString().padLeft(2, '0')}/${m.fecha.year}';
+                                          final hora = '${m.fecha.hour.toString().padLeft(2, '0')}:${m.fecha.minute.toString().padLeft(2, '0')}';
+
+                                          return DataRow(
+                                            onSelectChanged: esVenta ? (_) => _verTicket(m.idReferencia) : null,
+                                            cells: [
+                                              DataCell(Text('$fecha\n$hora')),
+                                              DataCell(
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                                  decoration: BoxDecoration(
+                                                    color: esVenta ? Colors.orange.shade50 : Colors.green.shade50,
+                                                    borderRadius: BorderRadius.circular(4),
+                                                  ),
+                                                  child: Text(
+                                                    m.tipo,
+                                                    style: TextStyle(
+                                                      fontWeight: FontWeight.bold,
+                                                      color: esVenta ? Colors.deepOrange : Colors.green.shade800,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                              DataCell(
+                                                Align(
+                                                  alignment: Alignment.centerRight,
+                                                  child: Text(
+                                                    '${esVenta ? '+' : '-'}\$${m.monto.toStringAsFixed(2)}',
+                                                    style: TextStyle(
+                                                      fontWeight: FontWeight.bold,
+                                                      color: esVenta ? Colors.red.shade800 : Colors.green.shade800,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                              DataCell(
+                                                Align(
+                                                  alignment: Alignment.centerRight,
+                                                  child: Text('\$${m.saldoResultante.toStringAsFixed(2)}'),
+                                                ),
+                                              ),
+                                              DataCell(
+                                                ConstrainedBox(
+                                                  constraints: const BoxConstraints(minWidth: 150),
+                                                  child: Text(
+                                                    '${m.formaPago ?? 'Efectivo'} (${m.cajero})',
+                                                    maxLines: 2,
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          );
+                                        }).toList(),
                                       ),
                                     ),
-                                    DataCell(
-                                      Text(
-                                        '${esVenta ? '+' : '-'}\$${m.monto.toStringAsFixed(2)}',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          color: esVenta ? Colors.red.shade800 : Colors.green.shade800,
-                                        ),
-                                      ),
-                                    ),
-                                    DataCell(Text('\$${m.saldoResultante.toStringAsFixed(2)}')),
-                                    DataCell(Text('${m.formaPago ?? 'Efectivo'} (${m.cajero})')),
-                                  ],
+                                  ),
                                 );
-                              }).toList(),
+                              },
                             ),
                           ),
                         ),
