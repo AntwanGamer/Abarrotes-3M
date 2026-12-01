@@ -37,6 +37,5 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-  # Incluir .env como asset
-  assets:
-    - .env
+  # H15: el .env ya NO se empaqueta como asset (quedaba legible en
+  # data/flutter_assets). Se lee del disco; ver lib/services/config_env.dart.

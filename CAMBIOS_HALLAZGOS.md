@@ -17,8 +17,8 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 | H14 | Resuelto | `70b271b` |
 | H13 | Resuelto | `ffca336` |
 | H06 | Resuelto | `2f1cb21` |
-| H12 | Resuelto | ver `git log --grep "fix(H12)"` |
-| H15 | Pendiente | |
+| H12 | Resuelto | `873ee0c` |
+| H15 | Resuelto | ver `git log --grep "fix(H15)"` |
 | H16 | Pendiente | |
 | H03 | Pendiente (requiere confirmación antes de agregar dependencias nativas) | |
 
@@ -274,6 +274,27 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 
 ---
 
+## H15 — El archivo `.env` se empaquetaba dentro del ejecutable
+
+**Archivos:** `pubspec.yaml`, `lib/main.dart`, `lib/services/config_env.dart` (nuevo).
+
+**Cambio:**
+- `pubspec.yaml`: se quitó `.env` de `flutter: assets:` (era el único asset, así que se quitó la sección).
+- Nueva clase `ConfigEnv`:
+  - `rutasCandidatas(...)`, en este orden: `<carpeta del ejecutable>\.env` (`File(Platform.resolvedExecutable).parent`), `%APPDATA%\Abarrotes3M\.env` y `Directory.current\.env` (para `flutter run`), sin repetir rutas;
+  - `cargar()`: usa el primero que exista y lo carga con `dotenv.testLoad(fileInput: contenido)` (la versión instalada, `flutter_dotenv` 5.2.1, no tiene `loadFromString`); convierte CRLF a LF;
+  - si no encuentra ninguno, registra el aviso con `debugPrint` y deja `dotenv` inicializado vacío, así `DatabaseService` usa sus valores por defecto (`localhost`, `5432`, `CAJA_01`, etc.). Antes, si faltaba el asset, leer `dotenv.env` lanzaba `NotInitializedError`.
+- `main.dart`: `await ConfigEnv.cargar()` en lugar de `dotenv.load(fileName: '.env')`.
+
+**Pruebas nuevas:** `test/config_env_test.dart` (5 casos con carpetas temporales, sin usar el `.env` real): orden de búsqueda, sin `APPDATA` y sin duplicados, gana el primero que existe (con CRLF), sin `.env` quedan los valores por defecto, y `pubspec.yaml` ya no declara `.env` como asset.
+
+**Verificación:**
+- `flutter analyze` sin errores (51 avisos, sin cambios); `flutter test`: 87 pasan, los mismos 6 fallos previos.
+- `flutter build windows --release` compiló y **`build\windows\x64\runner\Release\data\flutter_assets\` ya no contiene `.env`** (sólo `AssetManifest.bin`, `FontManifest.json`, `fonts`, `NativeAssetsManifest.json`, `NOTICES.Z` y `shaders`).
+- `flutter pub get` modificó `pubspec.lock` (quitó `listen` y bajó `test_api` a 0.7.12, ajustes del SDK local de Flutter, no de este cambio); no se incluyó en el commit.
+
+---
+
 ## Notas para el equipo (fuera del código)
 
 ### H08 — Secuencia local del Kardex (no se ejecutó)
@@ -285,5 +306,18 @@ SELECT setval(pg_get_serial_sequence('tbl_movimientos_inventario','id_movimiento
 ```
 
 Ejecutarlo también en Supabase si hubo restauraciones hacia la nube.
+
+### H15 — `.env` en la instalación
+El `.env` ya **no viaja dentro del ejecutable**. Al instalar o actualizar una caja, copiar el `.env` aparte a uno de estos lugares (se usa el primero que exista):
+1. la carpeta del ejecutable: `build\windowsdunner\Release\.env` (o la carpeta donde se instale `abarrotes3m.exe`);
+2. `%APPDATA%\Abarrotes3M\.env` (recomendado: no se pierde al reemplazar la carpeta `Release`).
+
+Cambiar una credencial ya no obliga a recompilar: basta con editar ese archivo y reiniciar el programa. Conviene limitar los permisos de lectura del archivo al usuario de Windows de la caja. Si no se encuentra ningún `.env`, el programa arranca con los valores por defecto y lo registra en el log.
+
+### H06 — `TERMINAL_ID`
+Cada caja debe tener un `TERMINAL_ID` distinto en sus primeros 11 caracteres (el folio es `T-<TERMINAL_ID>-000001` y la columna admite 20 caracteres).
+
+### H13 — Permisos después de instalar
+Revisar en Configuración > Usuarios los permisos de cada usuario: quien sólo tenga `punto_venta` dejará de ver Clientes, Productos, Inventario y Reportes. Las claves nuevas `cortes_caja`, `movimientos_caja` y `promociones_editar` toman `true`, `true` y `false` si no están en el JSON.
 
 _Se completan conforme avancen H08, H15, H16 y H03._

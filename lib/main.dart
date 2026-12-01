@@ -1,19 +1,20 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import 'app_theme.dart';
 import 'screens/login_screen.dart';
 import 'services/backup_service.dart';
+import 'services/config_env.dart';
 import 'services/database_service.dart';
 import 'services/sync_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // 1. Cargar variables de entorno desde .env
+  // 1. Cargar variables de entorno desde el .env en disco (H15): junto al
+  //    ejecutable, en %APPDATA%\Abarrotes3M o en el directorio actual.
   try {
-    await dotenv.load(fileName: '.env');
+    await ConfigEnv.cargar();
   } catch (e) {
     debugPrint('[Main] ⚠️ No se pudo cargar .env: $e');
   }
