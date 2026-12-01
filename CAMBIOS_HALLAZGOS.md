@@ -1,6 +1,6 @@
 # Cambios por hallazgo — Abarrotes 3M
 
-Rama: `fix/hallazgos-tecnicos` (creada desde `soto`, commit `ac3d085`).
+Rama: `fix/hallazgos-tecnicos` (creada desde `soto`, commit `3ae3f88`, que está sobre `ac3d085`).
 Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 → H11 → H09 → H01 → H02 → H14 → H13 → H06 → H12 → H15 → H16 → H03.
 
 ## Estado general
@@ -19,8 +19,8 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 | H06 | Resuelto | `2f1cb21` |
 | H12 | Resuelto | `873ee0c` |
 | H15 | Resuelto | `7a194bf` |
-| H16 | Resuelto | ver `git log --grep "fix(H16)"` |
-| H03 | Pendiente (requiere confirmación antes de agregar dependencias nativas) | |
+| H16 | Resuelto | `c4b0c98` |
+| H03 | Resuelto | ver `git log --grep "fix(H03)"` |
 
 ## Línea base de pruebas (antes de cualquier cambio)
 
@@ -314,6 +314,63 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 
 ---
 
+## H03 — Integración con impresora, cajón de dinero y báscula
+
+**Dependencias nuevas** (`flutter pub add`, versiones estables resueltas para el SDK del proyecto):
+
+| Paquete | Versión | Uso |
+|---|---|---|
+| `esc_pos_utils_plus` | 2.0.4 | Genera los bytes ESC/POS (texto, alineación, negritas, imagen raster, corte). |
+| `win32` | 6.4.0 | Cola de impresión de Windows: `EnumPrinters`, `OpenPrinter`, `StartDocPrinter` (`RAW`), `StartPagePrinter`, `WritePrinter`, `EndPagePrinter`, `EndDocPrinter`, `ClosePrinter`. Ya era dependencia transitiva; ahora es directa. |
+| `ffi` | 2.2.0 | Memoria nativa (`Arena`) para las llamadas a Windows. Ya era transitiva. |
+| `image` | 4.3.0 | Logotipo: decodificar `logo_base64`, escalar y pasar a blanco y negro. Se fijó en 4.3.0 porque `archive` 3.x (que usa `excel`) no admite versiones más nuevas. |
+| `flutter_libserialport` | 0.6.0 (`libserialport` 0.3.0+1) | Puerto serial de la báscula. **Usa la biblioteca C `libserialport`, licencia LGPL-3.0+, enlazada dinámicamente** (`serialport.dll` junto al ejecutable). Compiló en Windows sin problemas, así que no fue necesario `serial_port_win32`. |
+
+`pubspec.lock` cambió por las dependencias nuevas y, además, el SDK local de Flutter quitó `listen` y bajó `test_api` a 0.7.12 (no lo pidió este cambio). También cambiaron `windows/flutter/generated_plugin_registrant.cc` y `generated_plugins.cmake` (registro del plugin serial, generados por Flutter).
+
+**Archivos nuevos:**
+- `lib/models/ticket_impresion.dart`: `TicketImpresion` (folio, fecha, cajero, cliente, partidas, totales, pagos, reimpresión) y `TicketLineaItem` (movido desde `ticket_dialog.dart`, que lo reexporta). `TicketImpresion.desdeVentaCompleta(...)` arma el ticket desde `obtenerUltimaVentaCompletada()`. Es la fuente común de la vista previa y de la impresión.
+- `lib/services/dispositivos/cp850.dart`: codificación CP850 (tabla `ESC t 2`) para que salgan "ñ á é í ó ú ¿ ¡"; lo que no existe en la tabla sale como `?`.
+- `lib/services/dispositivos/config_dispositivos.dart`: lee las claves de `SharedPreferences` de Configuración (`impresora_*`, `cajon_*`, `bascula_*`) y la regla `debeAbrirCajon`.
+- `lib/services/dispositivos/impresora_service.dart`:
+  - `componerTicket(...)` (sin hardware): acomoda el ticket a 48 columnas (80 mm) o 32 (58 mm) con las mismas reglas de `TicketDialog`: nombre, dirección, teléfono, RFC, encabezado extra, folio, fecha, cajero, datos del cliente (si `imprimir_datos_cliente`), partidas con precio unitario opcional y descripción completa (varios renglones) o recortada, artículos, subtotal/IVA, TOTAL, formas de pago, cambio, mensaje, pie y leyenda `*** REIMPRESIÓN - COPIA ***` / `[COPIA]`;
+  - `generarTicket(datos, conf, anchoMm:)`: `ESC @`, tabla CP850, líneas en blanco superiores, logotipo (escalado a máx. 576 puntos a 80 mm o 384 a 58 mm, fondo blanco, escala de grises, `GS v 0`; si falla, el ticket sale sin logotipo), texto, líneas en blanco inferiores y corte (`GS V 0`);
+  - `generarTicketPrueba(...)`: acentos, ñ, ¿ ¡, una línea de exactamente 48 (o 32) caracteres y corte;
+  - `listarImpresoras()` (`EnumPrinters`, nivel 4, locales y de red) y `enviarRaw(nombre, bytes)` (modo `RAW`, todo liberado con `try/finally`; errores como `ImpresoraException` con mensaje en español);
+  - `imprimirTicket(datos, conf)`: usa la impresora y el ancho configurados.
+- `lib/services/dispositivos/cajon_service.dart`: `bytesAperturaCajon()` = `1B 70 00 19 FA`; `abrirCajon()` lo envía por `enviarRaw` a la impresora configurada.
+- `lib/services/dispositivos/bascula_service.dart`:
+  - `interpretarRespuesta(texto)`: acepta espacios, coma o punto, `kg`/`KG`/sin unidad y `\r\n`; convierte `g` y `lb`; acepta prefijos de estado como `ST,GS,`; devuelve `null` si no hay número o si trae inestable/sobrecarga/error (`US,`, `OL`, `OVER`, `ERR`, `?`, `---`, etc.) o peso negativo;
+  - `leerPeso({puerto, baud})`: abre el puerto (8N1, sin control de flujo), limpia la entrada, envía `P`, lee hasta `\n` o 1.5 s y **siempre** cierra el puerto; corre en otro isolate para no congelar la pantalla;
+  - `listarPuertos()`.
+
+**Pantallas:**
+- **Configuración > Impresora de Tickets:** el campo de texto del nombre pasó a una lista con las impresoras de Windows (botón para volver a buscar); si la guardada ya no aparece, se conserva y se marca "(no encontrada)". *Probar impresión* imprime el ticket de prueba y muestra el resultado o el error. "Red / IP" y "Bluetooth" quedan marcadas "(no disponible)" (el hardware real es USB); la conexión guardada siempre es USB / Windows Spooler.
+- **Configuración > Cajón de Dinero:** *Probar apertura* llama a `abrirCajon()`. "Puerto Serial Directo a PC" queda "(no disponible)"; el disparo es siempre por la impresora (RJ11).
+- **Configuración > Báscula:** el selector de puerto se llena con `listarPuertos()` (conserva el guardado marcándolo "(no encontrado)"); *Probar lectura de peso* lee con el puerto y la velocidad de la pantalla y muestra el peso o el error.
+- **Cobro (`ventas_view.dart`):** al registrarse la venta, sin bloquear la caja:
+  1. si `debeAbrirCajon` (pago en Efectivo o Mixto, `cajon_auto` activo y disparo por impresora), abre el cajón;
+  2. si `imprimir_ticket` (o el cobro pidió imprimir), imprime el ticket de la venta recién registrada directamente en la impresora. Antes se abría la vista previa de reimpresión; ahora se imprime y la vista previa sigue en *Reimprimir Último Ticket*.
+  Un fallo de impresión o del cajón **no** revierte ni bloquea la venta: avisa "Venta registrada, pero no se pudo imprimir el ticket: … Use "Reimprimir Último Ticket"." o "No se pudo abrir el cajón: …".
+- **`TicketDialog`:** *Imprimir* llama a `ImpresoraService.imprimirTicket` con el mismo `TicketImpresion` de la vista previa y avisa éxito o error (cubre *Reimprimir Último Ticket* y la prueba con último ticket de Configuración). El constructor existente se conserva; hay además `TicketDialog.desdeTicket`.
+- **Báscula en la venta:** en el diálogo de cantidad de productos a granel, si `bascula_habilitar` está activo aparece **Leer báscula**, que pone el peso redondeado a 3 decimales; si falla, avisa y deja capturar el peso a mano. No se lee en cada tecla.
+- **Lectores de código:** sin cambios.
+
+**Pruebas nuevas (sin hardware):** `test/dispositivos_test.dart` (15 casos):
+- `interpretarRespuesta` con `"  0.450 kg\r\n"`, `"0,450KG"`, `"1.250\r\n"`, `"1.000 KG"`, `"ST,GS,+0.450kg"`, gramos, libras, cadena vacía, `"\r\n"`, basura, `US,`, `OL`, negativo y `?`;
+- `bytesAperturaCajon()` = `1B 70 00 19 FA`, regla de apertura automática y ancho de papel;
+- CP850 de `ñÑáéíóú¿¡`;
+- `generarTicket`: ninguna línea pasa de 48 columnas a 80 mm (ni de 32 a 58 mm) con y sin precio unitario, descripción completa y reimpresión; contiene folio y total; selecciona CP850; codifica la ñ; termina con `GS V 0`; logotipo inválido no impide imprimir; logotipo válido se escala a 576/384 y se imprime con `GS v 0`;
+- impresión de prueba con acentos, ñ, ¿ ¡, línea de 48 y corte.
+
+**Verificación:**
+- `flutter analyze` sin errores (52 avisos: 1 nuevo de tipo *info*, `value` obsoleto en el `DropdownButtonFormField` de la impresora, igual que los demás selectores de esa pantalla; `initialValue` no refrescaría la lista al cargar las impresoras).
+- `flutter test`: 102 pasan, los mismos 6 fallos previos.
+- `flutter build windows --release` compila; `Release\` incluye `flutter_libserialport_plugin.dll` y `serialport.dll`, y sigue sin `data\flutter_assets\.env`.
+- Prueba de humo en esta PC de desarrollo (sin los equipos de la caja; no se envió nada a ninguna impresora): `listarImpresoras()` devolvió las 4 impresoras instaladas, `enviarRaw` a una impresora inexistente devolvió "No se encontró la impresora "…" en Windows (error 1801)." y `listarPuertos()` cargó `libserialport` y devolvió una lista vacía (no hay puertos COM en esta PC).
+
+---
+
 ## Notas para el equipo (fuera del código)
 
 ### H08 — Secuencia local del Kardex (no se ejecutó)
@@ -346,4 +403,21 @@ Revisar en Configuración > Usuarios los permisos de cada usuario: quien sólo t
 Siguen fallando 6 pruebas que ya fallaban en `ac3d085`: 5 en `usuarios_test.dart` (`LateInitializationError: terminalId`, las pruebas no inicializan `DatabaseService`) y 1 en `ventas_tickets_test.dart` (`RenderFlex overflowed by 52 pixels` en el tamaño de pantalla de la prueba). Las 2 de `home_admin_guard_test.dart` quedaron resueltas en H13.
 
 ### H03 — Pruebas con hardware
-_Pendiente: H03 no se ha iniciado (requiere confirmar antes de agregar dependencias nativas)._
+El código se probó sin los equipos (pruebas unitarias, compilación y prueba de humo en la PC de desarrollo). **Ninguna prueba con el hardware real de la caja se ha hecho todavía.** Marcar cada una al realizarla en la caja:
+
+| # | Prueba | Estado |
+|---|---|---|
+| 1 | *Probar impresión* imprime en la **EC Line** con acentos y ñ correctos ("ñ á é í ó ú ¿ ¡") y la línea de 48 caracteres cabe en un renglón. | Pendiente |
+| 1b | Lo mismo en la **3nStar**. | Pendiente |
+| 2 | Una venta en **efectivo** imprime el ticket y **abre el cajón**. | Pendiente |
+| 2b | Una venta con **tarjeta** imprime el ticket y **no** abre el cajón. | Pendiente |
+| 3 | *Probar lectura de peso* muestra el mismo peso que el visor de la báscula con **0.450 kg**. | Pendiente |
+| 3b | Lo mismo con **1.000 kg**. | Pendiente |
+| 4 | Con la impresora **desconectada**, la venta se registra igual y aparece el aviso del error. | Pendiente |
+
+Puntos a confirmar durante esas pruebas:
+- **Báscula Torrey L-PCR:** el comando `P` y el formato de respuesta vienen de documentación general de Torrey. Si la báscula responde distinto (otro comando, otro formato, otra marca de inestable), ajustar `BasculaService.comandoPeso` o `interpretarRespuesta` y agregar la respuesta real a `test/dispositivos_test.dart`. Revisar en el Administrador de dispositivos qué puerto COM asigna Windows al convertidor USB-serial.
+- **Tabla de caracteres:** se usa CP850 (`ESC t 2`). Si alguna impresora muestra mal los acentos, revisar en su manual el número de tabla para CP850/CP858 y ajustar `Cp850Codec.tablaEscPos`.
+- **Cajón:** el pulso es `1B 70 00 19 FA` (pin 2). Si el cajón no abre, probar el pin 5 (`1B 70 01 19 FA`) en `CajonService.bytesAperturaCajon`.
+- **Logotipo:** confirmar que se ve bien a 576 puntos; si sale muy grande, reducir `ImpresoraService.puntosLogo`.
+- **Licencia:** `flutter_libserialport` enlaza dinámicamente `libserialport` (LGPL-3.0+); distribuir `serialport.dll` como archivo aparte (así queda en `Release\`) cumple con el enlace dinámico.

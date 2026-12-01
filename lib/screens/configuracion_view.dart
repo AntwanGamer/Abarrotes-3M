@@ -17,6 +17,10 @@ import '../services/backup_service.dart';
 import '../services/database_service.dart';
 import '../services/sync_service.dart';
 import '../widgets/ticket_dialog.dart';
+import '../services/dispositivos/bascula_service.dart';
+import '../services/dispositivos/cajon_service.dart';
+import '../services/dispositivos/config_dispositivos.dart';
+import '../services/dispositivos/impresora_service.dart';
 import 'usuarios_view.dart';
 
 /// Módulo de Configuración y Ajustes (Estilo Panel Central con Iconos de Eleventa).
@@ -2298,9 +2302,11 @@ class _SubPantallaImpresora extends StatefulWidget {
 }
 
 class _SubPantallaImpresoraState extends State<_SubPantallaImpresora> {
-  String _tipoConexion = 'USB / Windows Spooler';
+  String _tipoConexion = ConfigDispositivos.conexionUsb;
   String _anchoPapel = '80 mm';
-  final _nombreCtrl = TextEditingController(text: 'POS-80');
+  String _nombre = '';
+  List<String> _impresoras = [];
+  bool _probando = false;
 
   @override
   void initState() {
@@ -2310,11 +2316,18 @@ class _SubPantallaImpresoraState extends State<_SubPantallaImpresora> {
 
   Future<void> _cargar() async {
     final prefs = await SharedPreferences.getInstance();
+    List<String> impresoras = [];
+    try {
+      impresoras = ImpresoraService.instance.listarImpresoras();
+    } catch (_) {}
+    if (!mounted) return;
     setState(() {
-      _tipoConexion =
-          prefs.getString('impresora_conexion') ?? 'USB / Windows Spooler';
+      // H03: sólo la cola de impresión de Windows (USB) está implementada.
+      _tipoConexion = ConfigDispositivos.conexionUsb;
       _anchoPapel = prefs.getString('impresora_ancho') ?? '80 mm';
-      _nombreCtrl.text = prefs.getString('impresora_nombre') ?? 'POS-80';
+      _impresoras = impresoras;
+      final guardada = prefs.getString('impresora_nombre') ?? '';
+      _nombre = guardada.isNotEmpty ? guardada : (impresoras.isNotEmpty ? impresoras.first : '');
     });
   }
 
@@ -2322,7 +2335,7 @@ class _SubPantallaImpresoraState extends State<_SubPantallaImpresora> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('impresora_conexion', _tipoConexion);
     await prefs.setString('impresora_ancho', _anchoPapel);
-    await prefs.setString('impresora_nombre', _nombreCtrl.text.trim());
+    await prefs.setString('impresora_nombre', _nombre.trim());
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Configuración de impresora guardada.')),
@@ -2330,14 +2343,33 @@ class _SubPantallaImpresoraState extends State<_SubPantallaImpresora> {
     }
   }
 
-  @override
-  void dispose() {
-    _nombreCtrl.dispose();
-    super.dispose();
+  /// H03: imprime un ticket de prueba (acentos, ñ, línea de 48 caracteres y corte).
+  Future<void> _probar() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _probando = true);
+    try {
+      final ancho = ConfigDispositivos.anchoDesdeTexto(_anchoPapel);
+      final bytes = await ImpresoraService.instance.generarTicketPrueba(anchoMm: ancho, impresora: _nombre);
+      await ImpresoraService.instance.enviarRaw(_nombre, bytes);
+      messenger.showSnackBar(
+        SnackBar(content: Text('Página de prueba enviada a "$_nombre".')),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('No se pudo imprimir la prueba: $e'), backgroundColor: AppColors.error),
+      );
+    } finally {
+      if (mounted) setState(() => _probando = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    // Conservar el valor guardado aunque la impresora ya no aparezca en Windows.
+    final opciones = [
+      ..._impresoras,
+      if (_nombre.isNotEmpty && !_impresoras.contains(_nombre)) _nombre,
+    ];
     return _buildCardDispositivo(
       titulo: 'IMPRESORA DE TICKETS',
       icono: Icons.print_rounded,
@@ -2356,9 +2388,14 @@ class _SubPantallaImpresoraState extends State<_SubPantallaImpresora> {
             ),
             DropdownMenuItem(
               value: 'Red / IP',
-              child: Text('Red / IP Ethernet o Wi-Fi'),
+              enabled: false,
+              child: Text('Red / IP Ethernet o Wi-Fi (no disponible)'),
             ),
-            DropdownMenuItem(value: 'Bluetooth', child: Text('Bluetooth')),
+            DropdownMenuItem(
+              value: 'Bluetooth',
+              enabled: false,
+              child: Text('Bluetooth (no disponible)'),
+            ),
           ],
           onChanged: (v) => setState(() => _tipoConexion = v!),
         ),
@@ -2376,27 +2413,38 @@ class _SubPantallaImpresoraState extends State<_SubPantallaImpresora> {
           onChanged: (v) => setState(() => _anchoPapel = v!),
         ),
         const SizedBox(height: 14),
-        TextField(
-          controller: _nombreCtrl,
-          decoration: const InputDecoration(
-            labelText: 'Nombre de impresora o Dirección IP',
-            border: OutlineInputBorder(),
+        DropdownButtonFormField<String>(
+          value: _nombre.isEmpty ? null : _nombre,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: 'Impresora de Windows',
+            border: const OutlineInputBorder(),
+            helperText: opciones.isEmpty ? 'No se encontraron impresoras instaladas en Windows.' : null,
+            suffixIcon: IconButton(
+              tooltip: 'Volver a buscar impresoras',
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: _cargar,
+            ),
           ),
+          items: opciones
+              .map((n) => DropdownMenuItem(
+                    value: n,
+                    child: Text(
+                      _impresoras.contains(n) ? n : '$n (no encontrada)',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ))
+              .toList(),
+          onChanged: (v) => setState(() => _nombre = v ?? ''),
         ),
         const SizedBox(height: 20),
         Row(
           children: [
             OutlinedButton.icon(
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      'Enviando página de prueba a "${_nombreCtrl.text}"...',
-                    ),
-                  ),
-                );
-              },
-              icon: const Icon(Icons.print_outlined),
+              onPressed: _probando || _nombre.isEmpty ? null : _probar,
+              icon: _probando
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.print_outlined),
               label: const Text('Probar impresión'),
             ),
             const Spacer(),
@@ -2546,7 +2594,8 @@ class _SubPantallaCajonState extends State<_SubPantallaCajon> {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
       _abrirEnEfectivo = prefs.getBool('cajon_auto') ?? true;
-      _disparo = prefs.getString('cajon_disparo') ?? 'Vía impresora RJ11';
+      // H03: sólo el disparo por la impresora (RJ11) está implementado.
+      _disparo = ConfigDispositivos.disparoViaImpresora;
     });
   }
 
@@ -2557,6 +2606,21 @@ class _SubPantallaCajonState extends State<_SubPantallaCajon> {
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Configuración del cajón guardada.')),
+      );
+    }
+  }
+
+  /// H03: manda el pulso de apertura a través de la impresora configurada.
+  Future<void> _probarApertura() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await CajonService.instance.abrirCajon();
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Pulso de apertura enviado al cajón de dinero.')),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('No se pudo abrir el cajón: $e'), backgroundColor: AppColors.error),
       );
     }
   }
@@ -2590,7 +2654,8 @@ class _SubPantallaCajonState extends State<_SubPantallaCajon> {
             ),
             DropdownMenuItem(
               value: 'Puerto Serial',
-              child: Text('Puerto Serial Directo a PC'),
+              enabled: false,
+              child: Text('Puerto Serial Directo a PC (no disponible)'),
             ),
           ],
           onChanged: (v) => setState(() => _disparo = v!),
@@ -2599,15 +2664,7 @@ class _SubPantallaCajonState extends State<_SubPantallaCajon> {
         Row(
           children: [
             OutlinedButton.icon(
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Enviando pulso de apertura al cajón de dinero...',
-                    ),
-                  ),
-                );
-              },
+              onPressed: _probarApertura,
               icon: const Icon(Icons.lock_open_rounded),
               label: const Text('Probar apertura'),
             ),
@@ -2642,6 +2699,8 @@ class _SubPantallaBasculaState extends State<_SubPantallaBascula> {
   String _puerto = 'COM1';
   String _baudRate = '9600';
   String _protocolo = 'Torrey';
+  List<String> _puertos = [];
+  bool _leyendo = false;
 
   @override
   void initState() {
@@ -2651,7 +2710,13 @@ class _SubPantallaBasculaState extends State<_SubPantallaBascula> {
 
   Future<void> _cargar() async {
     final prefs = await SharedPreferences.getInstance();
+    List<String> puertos = [];
+    try {
+      puertos = BasculaService.instance.listarPuertos();
+    } catch (_) {}
+    if (!mounted) return;
     setState(() {
+      _puertos = puertos;
       _habilitarBascula = prefs.getBool('bascula_habilitar') ?? false;
       _puerto = prefs.getString('bascula_puerto') ?? 'COM1';
       _baudRate = prefs.getString('bascula_baud') ?? '9600';
@@ -2669,6 +2734,30 @@ class _SubPantallaBasculaState extends State<_SubPantallaBascula> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Configuración de báscula guardada.')),
       );
+    }
+  }
+
+  /// H03: lee el peso con el puerto y la velocidad seleccionados en pantalla.
+  Future<void> _probarLectura() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _leyendo = true);
+    try {
+      final peso = await BasculaService.instance.leerPeso(
+        puerto: _puerto,
+        baud: int.tryParse(_baudRate) ?? 9600,
+      );
+      messenger.showSnackBar(SnackBar(
+        content: Text(peso == null
+            ? 'La báscula en $_puerto no devolvió un peso estable o la respuesta no se reconoció.'
+            : 'Peso leído en $_puerto: ${peso.toStringAsFixed(3)} kg'),
+        backgroundColor: peso == null ? AppColors.error : null,
+      ));
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('No se pudo leer la báscula: $e'), backgroundColor: AppColors.error),
+      );
+    } finally {
+      if (mounted) setState(() => _leyendo = false);
     }
   }
 
@@ -2697,8 +2786,15 @@ class _SubPantallaBasculaState extends State<_SubPantallaBascula> {
                   labelText: 'Puerto Serial',
                   border: OutlineInputBorder(),
                 ),
-                items: List.generate(10, (i) => 'COM${i + 1}')
-                    .map((p) => DropdownMenuItem(value: p, child: Text(p)))
+                // H03: puertos COM reales; se conserva el guardado aunque no aparezca.
+                items: [
+                  ..._puertos,
+                  if (!_puertos.contains(_puerto)) _puerto,
+                ]
+                    .map((p) => DropdownMenuItem(
+                          value: p,
+                          child: Text(_puertos.contains(p) ? p : '$p (no encontrado)'),
+                        ))
                     .toList(),
                 onChanged: _habilitarBascula
                     ? (v) => setState(() => _puerto = v!)
@@ -2754,18 +2850,10 @@ class _SubPantallaBasculaState extends State<_SubPantallaBascula> {
         Row(
           children: [
             OutlinedButton.icon(
-              onPressed: _habilitarBascula
-                  ? () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Leyendo peso desde $_puerto ($_protocolo): 1.450 Kg',
-                          ),
-                        ),
-                      );
-                    }
-                  : null,
-              icon: const Icon(Icons.monitor_weight_outlined),
+              onPressed: _habilitarBascula && !_leyendo ? _probarLectura : null,
+              icon: _leyendo
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.monitor_weight_outlined),
               label: const Text('Probar lectura de peso'),
             ),
             const Spacer(),

@@ -19,6 +19,10 @@ import '../repositories/cortes_caja_repository.dart';
 import '../repositories/productos_repository.dart';
 import '../repositories/ventas_repository.dart';
 import '../services/database_service.dart';
+import '../services/dispositivos/bascula_service.dart';
+import '../services/dispositivos/cajon_service.dart';
+import '../services/dispositivos/config_dispositivos.dart';
+import '../services/dispositivos/impresora_service.dart';
 import '../widgets/ticket_dialog.dart';
 
 export '../controllers/ventas_controller.dart' show ItemVenta, TicketVenta;
@@ -586,8 +590,55 @@ class _VentasViewState extends State<VentasView> {
       _mostrarMensaje('¡Venta registrada con éxito!');
       _codigoFocusNode.requestFocus();
 
-      if (resCobro is Map && resCobro['imprimir'] == true) {
-        _abrirReimprimirUltimoTicket();
+      if (resCobro is Map) {
+        unawaited(_accionesDispositivosTrasVenta(
+          imprimir: resCobro['imprimir'] == true,
+          huboEfectivo: resCobro['efectivo'] == true,
+        ));
+      }
+    }
+  }
+
+  /// H03: tras registrar la venta, abre el cajón (si hubo efectivo y está
+  /// configurado) e imprime el ticket. Un fallo aquí **no** revierte ni bloquea
+  /// la venta: sólo avisa y deja disponible "Reimprimir Último Ticket".
+  Future<void> _accionesDispositivosTrasVenta({
+    required bool imprimir,
+    required bool huboEfectivo,
+  }) async {
+    final ConfigDispositivos cfg;
+    try {
+      cfg = await ConfigDispositivos.cargar();
+    } catch (_) {
+      return;
+    }
+
+    if (ConfigDispositivos.debeAbrirCajon(
+      huboEfectivo: huboEfectivo,
+      cajonAuto: cfg.cajonAuto,
+      disparo: cfg.cajonDisparo,
+    )) {
+      try {
+        await CajonService.instance.abrirCajon();
+      } catch (e) {
+        if (mounted) _mostrarMensaje('Venta registrada. No se pudo abrir el cajón: $e', esError: true);
+      }
+    }
+
+    if (!imprimir) return;
+    try {
+      final datos = await VentasRepository.instance.obtenerUltimaVentaCompletada();
+      final conf = await CatalogosRepository.instance.obtenerConfiguracion();
+      if (datos == null || conf == null) {
+        throw const ImpresoraException('no se encontraron los datos de la venta o del negocio');
+      }
+      await ImpresoraService.instance.imprimirTicket(TicketImpresion.desdeVentaCompleta(datos), conf);
+    } catch (e) {
+      if (mounted) {
+        _mostrarMensaje(
+          'Venta registrada, pero no se pudo imprimir el ticket: $e. Use "Reimprimir Último Ticket".',
+          esError: true,
+        );
       }
     }
   }
@@ -2391,17 +2442,6 @@ class _DialogoReimprimirTicketState extends State<_DialogoReimprimirTicket> {
       );
     }
 
-    final venta = _datos!['venta'] as Venta;
-    final detalles = _datos!['detalles'] as List<VentaDetalle>;
-    final pagos = (_datos!['pagos'] as List?)?.map((p) => Map<String, dynamic>.from(p as Map)).toList() ?? [];
-
-    final lineas = detalles.map((d) => TicketLineaItem(
-      cantidad: d.cantidad,
-      descripcion: d.descripcionProducto,
-      precioUnitario: d.precioUnitario,
-      importe: d.importe,
-    )).toList();
-
     final confActual = _config ?? ConfiguracionNegocio(
       idConfiguracion: 1,
       nombreNegocio: 'Abarrotes 3M',
@@ -2410,18 +2450,9 @@ class _DialogoReimprimirTicketState extends State<_DialogoReimprimirTicket> {
       uuidSync: '',
     );
 
-    return TicketDialog(
+    return TicketDialog.desdeTicket(
       configuracion: confActual,
-      folio: venta.folioTicket,
-      fecha: venta.fechaVenta,
-      cajero: (_datos!['usuario_nombre'] ?? 'Cajero').toString(),
-      clienteNombre: (_datos!['cliente_nombre'] ?? 'Público General').toString(),
-      lineas: lineas,
-      total: venta.total,
-      subtotal: venta.subtotal,
-      iva: venta.iva,
-      pagos: pagos,
-      esReimpresion: true,
+      ticket: TicketImpresion.desdeVentaCompleta(_datos!, esReimpresion: true),
     );
   }
 }
@@ -2914,7 +2945,10 @@ class _DialogoCobroAvanzadoState extends State<_DialogoCobroAvanzado> {
       );
 
       final bool debeImprimir = imprimir || (_configuracion?.imprimirTicket ?? true);
-      if (mounted) Navigator.pop(context, {'exito': true, 'imprimir': debeImprimir});
+      final bool huboEfectivo = _metodo == 'Efectivo' || _metodo == 'Mixto';
+      if (mounted) {
+        Navigator.pop(context, {'exito': true, 'imprimir': debeImprimir, 'efectivo': huboEfectivo});
+      }
     } catch (e) {
       if (mounted) setState(() { _procesando = false; _errorMsg = 'Error: $e'; });
     }
@@ -3659,6 +3693,8 @@ class _DialogoEditarCantidadState extends State<_DialogoEditarCantidad> {
   late final TextEditingController _cantCtrl;
   final _focusCant = FocusNode();
   String? _error;
+  bool _basculaHabilitada = false;
+  bool _leyendoBascula = false;
 
   bool get _esGranel => widget.item.tipoVenta == 'Granel';
 
@@ -3667,6 +3703,40 @@ class _DialogoEditarCantidadState extends State<_DialogoEditarCantidad> {
     super.initState();
     _cantCtrl = TextEditingController(text: widget.cantidadInicialTexto);
     _seleccionarTodo();
+    if (_esGranel) _cargarBascula();
+  }
+
+  Future<void> _cargarBascula() async {
+    try {
+      final cfg = await ConfigDispositivos.cargar();
+      if (mounted) setState(() => _basculaHabilitada = cfg.basculaHabilitada);
+    } catch (_) {}
+  }
+
+  /// H03: lee la báscula sólo al presionar el botón (no en cada tecla).
+  Future<void> _leerBascula() async {
+    setState(() {
+      _leyendoBascula = true;
+      _error = null;
+    });
+    String? error;
+    try {
+      final peso = await BasculaService.instance.leerPeso();
+      if (peso == null || peso <= 0) {
+        error = 'La báscula no devolvió un peso estable. Capture el peso a mano.';
+      } else if (mounted) {
+        _cantCtrl.text = peso.toStringAsFixed(3);
+        _seleccionarTodo();
+      }
+    } catch (e) {
+      error = 'No se pudo leer la báscula: $e. Capture el peso a mano.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _leyendoBascula = false;
+      _error = error;
+    });
+    _focusCant.requestFocus();
   }
 
   @override
@@ -3780,6 +3850,16 @@ class _DialogoEditarCantidadState extends State<_DialogoEditarCantidad> {
                 ),
               ],
             ),
+            if (_esGranel && _basculaHabilitada) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _leyendoBascula ? null : _leerBascula,
+                icon: _leyendoBascula
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.monitor_weight_outlined),
+                label: const Text('Leer báscula'),
+              ),
+            ],
             if (_error != null) ...[
               const SizedBox(height: 10),
               Text(

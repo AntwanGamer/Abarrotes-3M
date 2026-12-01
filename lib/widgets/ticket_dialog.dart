@@ -2,52 +2,89 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../app_theme.dart';
 import '../models/configuracion.dart';
+import '../models/ticket_impresion.dart';
+import '../services/dispositivos/impresora_service.dart';
 
-class TicketLineaItem {
-  final double cantidad;
-  final String descripcion;
-  final double precioUnitario;
-  final double importe;
-
-  const TicketLineaItem({
-    required this.cantidad,
-    required this.descripcion,
-    required this.precioUnitario,
-    required this.importe,
-  });
-}
+export '../models/ticket_impresion.dart' show TicketImpresion, TicketLineaItem;
 
 /// Diálogo modal que renderiza un ticket térmico real con el diseño y formato
 /// establecido en [ConfiguracionNegocio], listo para previsualizar o enviar a imprimir.
+///
+/// La vista previa y la impresión usan la misma fuente de datos: [ticket] (H03).
 class TicketDialog extends StatelessWidget {
   final ConfiguracionNegocio configuracion;
-  final String folio;
-  final DateTime fecha;
-  final String cajero;
-  final String? clienteNombre;
-  final String? clienteTelefono;
-  final List<TicketLineaItem> lineas;
-  final double total;
-  final double? subtotal;
-  final double? iva;
-  final List<Map<String, dynamic>> pagos;
-  final bool esReimpresion;
+  final TicketImpresion ticket;
 
-  const TicketDialog({
+  TicketDialog({
     super.key,
     required this.configuracion,
-    required this.folio,
-    required this.fecha,
-    required this.cajero,
-    this.clienteNombre,
-    this.clienteTelefono,
-    required this.lineas,
-    required this.total,
-    this.subtotal,
-    this.iva,
-    this.pagos = const [],
-    this.esReimpresion = false,
+    required String folio,
+    required DateTime fecha,
+    required String cajero,
+    String? clienteNombre,
+    String? clienteTelefono,
+    required List<TicketLineaItem> lineas,
+    required double total,
+    double? subtotal,
+    double? iva,
+    List<Map<String, dynamic>> pagos = const [],
+    bool esReimpresion = false,
+  }) : ticket = TicketImpresion(
+          folio: folio,
+          fecha: fecha,
+          cajero: cajero,
+          clienteNombre: clienteNombre,
+          clienteTelefono: clienteTelefono,
+          lineas: lineas,
+          total: total,
+          subtotal: subtotal,
+          iva: iva,
+          pagos: pagos,
+          esReimpresion: esReimpresion,
+        );
+
+  const TicketDialog.desdeTicket({
+    super.key,
+    required this.configuracion,
+    required this.ticket,
   });
+
+  String get folio => ticket.folio;
+  DateTime get fecha => ticket.fecha;
+  String get cajero => ticket.cajero;
+  String? get clienteNombre => ticket.clienteNombre;
+  String? get clienteTelefono => ticket.clienteTelefono;
+  List<TicketLineaItem> get lineas => ticket.lineas;
+  double get total => ticket.total;
+  double? get subtotal => ticket.subtotal;
+  double? get iva => ticket.iva;
+  List<Map<String, dynamic>> get pagos => ticket.pagos;
+  bool get esReimpresion => ticket.esReimpresion;
+
+  /// Envía el ticket a la impresora configurada y avisa el resultado (H03).
+  Future<void> _imprimir(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.pop(context);
+    try {
+      await ImpresoraService.instance.imprimirTicket(ticket, configuracion);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Ticket $folio enviado a la impresora.'),
+          backgroundColor: Colors.green.shade700,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('No se pudo imprimir el ticket $folio: $e'),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 6),
+        ),
+      );
+    }
+  }
 
   String _formatFecha(DateTime dt) {
     final d = dt.day.toString().padLeft(2, '0');
@@ -336,16 +373,7 @@ class TicketDialog extends StatelessWidget {
           child: const Text('Cerrar [ESC]'),
         ),
         ElevatedButton.icon(
-          onPressed: () {
-            Navigator.pop(context);
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Ticket $folio enviado a la impresora.'),
-                backgroundColor: Colors.green.shade700,
-                behavior: SnackBarBehavior.floating,
-              ),
-            );
-          },
+          onPressed: () => _imprimir(context),
           icon: const Icon(Icons.print_rounded, size: 18),
           label: const Text('Imprimir'),
           style: ElevatedButton.styleFrom(
