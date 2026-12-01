@@ -542,7 +542,7 @@ class CatalogosRepository {
           .eq('id_producto', idProducto)
           .eq('estatus', 'Activo')
           .lte('fecha_inicio', nowStr)
-          .gte('fecha_fin', nowStr);
+          .or('fecha_fin.is.null,fecha_fin.gte.$nowStr');
       return (res as List).map((r) => Promocion.fromMap(r as Map<String, dynamic>)).toList();
     }
 
@@ -550,7 +550,8 @@ class CatalogosRepository {
       '''SELECT * FROM tbl_promociones
          WHERE id_producto = @idProd
            AND estatus::text = 'Activo'
-           AND CURRENT_DATE BETWEEN fecha_inicio AND fecha_fin''',
+           AND CURRENT_DATE >= fecha_inicio
+           AND (fecha_fin IS NULL OR CURRENT_DATE <= fecha_fin)''',
       params: {'idProd': idProducto},
     );
     return res.map((r) => Promocion.fromMap(r.toColumnMap())).toList();
@@ -575,7 +576,7 @@ class CatalogosRepository {
           .inFilter('id_producto', unicos)
           .eq('estatus', 'Activo')
           .lte('fecha_inicio', nowStr)
-          .gte('fecha_fin', nowStr);
+          .or('fecha_fin.is.null,fecha_fin.gte.$nowStr');
       for (final r in (res as List)) {
         final promo = Promocion.fromMap(Map<String, dynamic>.from(r as Map));
         mapa.putIfAbsent(promo.idProducto, () => []).add(promo);
@@ -589,7 +590,8 @@ class CatalogosRepository {
       '''SELECT * FROM tbl_promociones
          WHERE id_producto IN ($placeholders)
            AND estatus::text = 'Activo'
-           AND CURRENT_DATE BETWEEN fecha_inicio AND fecha_fin''',
+           AND CURRENT_DATE >= fecha_inicio
+           AND (fecha_fin IS NULL OR CURRENT_DATE <= fecha_fin)''',
       params: params,
     );
     for (final r in res) {

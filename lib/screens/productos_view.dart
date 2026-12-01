@@ -1752,7 +1752,8 @@ class _PestanaPromocionesState extends State<_PestanaPromociones> {
                           }
 
                           final fIni = '${pr.fechaInicio.day}/${pr.fechaInicio.month}/${pr.fechaInicio.year}';
-                          final fFin = '${pr.fechaFin.day}/${pr.fechaFin.month}/${pr.fechaFin.year}';
+                          final fin = pr.fechaFin;
+                          final fFin = fin == null ? 'Sin fecha de fin' : '${fin.day}/${fin.month}/${fin.year}';
 
                           return DataRow(
                             cells: [
@@ -1827,7 +1828,9 @@ class _DialogoFormularioPromocionState extends State<_DialogoFormularioPromocion
       _cantPagaCtrl.text = (pr.cantidadPaga ?? 0).toStringAsFixed(0);
       _valorDescCtrl.text = pr.valorDescuento.toStringAsFixed(2);
       _fechaInicio = pr.fechaInicio;
-      _fechaFin = pr.fechaFin;
+      // Una promoción sin fecha de fin conserva el valor por defecto del formulario,
+      // que sigue exigiendo la fecha al guardar.
+      _fechaFin = pr.fechaFin ?? _fechaFin;
       _busquedaProdCtrl.text = it.codigoBarras;
     }
   }

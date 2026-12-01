@@ -10,7 +10,8 @@ class Promocion {
   final double? cantidadPaga;
   final double valorDescuento;
   final DateTime fechaInicio;
-  final DateTime fechaFin;
+  /// `null` = sin fecha de fin (la promoción no vence). El esquema lo permite (H14).
+  final DateTime? fechaFin;
   final String estatus;
   final DateTime fechaRegistro;
   final DateTime fechaActualizacion;
@@ -46,7 +47,7 @@ class Promocion {
       cantidadPaga: map['cantidad_paga'] != null ? parseDecimal(map['cantidad_paga']) : null,
       valorDescuento: parseDecimal(map['valor_descuento']),
       fechaInicio: parseDateTime(map['fecha_inicio']),
-      fechaFin: parseDateTime(map['fecha_fin']),
+      fechaFin: map['fecha_fin'] == null ? null : parseDateTime(map['fecha_fin']),
       estatus: parsePgString(map['estatus'], defaultValue: 'Activo'),
       fechaRegistro: parseDateTime(map['fecha_registro']),
       fechaActualizacion: parseDateTime(map['fecha_actualizacion']),

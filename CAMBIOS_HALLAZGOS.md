@@ -13,8 +13,8 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 | H11 | Resuelto | `622169a` |
 | H09 | Resuelto | `b080e73` |
 | H01 | Resuelto | `5fa7879` |
-| H02 | Resuelto | ver `git log --grep "fix(H02)"` |
-| H14 | Pendiente | |
+| H02 | Resuelto | `0abbdf9` |
+| H14 | Resuelto | ver `git log --grep "fix(H14)"` |
 | H13 | Pendiente | |
 | H06 | Pendiente | |
 | H12 | Pendiente | |
@@ -179,6 +179,25 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 **Verificación:** `flutter analyze` sin errores (51 avisos, sin cambios); `flutter test`: 58 pasan, los mismos 8 fallos previos.
 
 **Prueba manual sugerida:** cerrar un corte con internet y revisar en Supabase que aparece cerrado sin esperar al temporizador; repetir sin internet y comprobar el mensaje de pendientes.
+
+---
+
+## H14 — Las promociones con `fecha_fin` nula no se aplicaban
+
+**Archivos:** `lib/repositories/catalogos_repository.dart`, `lib/models/promocion.dart`, `lib/screens/productos_view.dart`.
+
+**Cambio:**
+- `obtenerPromocionesVigentes()` y `obtenerPromocionesVigentesPorProductos()`, en las dos ramas:
+  - Local: `AND CURRENT_DATE >= fecha_inicio AND (fecha_fin IS NULL OR CURRENT_DATE <= fecha_fin)` (antes `BETWEEN`).
+  - Nube: `.or('fecha_fin.is.null,fecha_fin.gte.$nowStr')` (antes `.gte('fecha_fin', nowStr)`).
+- `Promocion.fechaFin` pasa a `DateTime?`; `fromMap` deja `null` cuando la columna es nula (antes `parseDateTime(null)` la convertía en `DateTime.now()` y aparentaba vencer hoy). El modelo no tiene `toMap`.
+- `productos_view.dart`: la lista de promociones muestra "Sin fecha de fin" cuando es nula; el formulario de edición conserva su fecha por defecto y sigue exigiendo la fecha al guardar.
+
+**Pruebas nuevas:** `test/promocion_fecha_fin_test.dart` (3 casos: `fecha_fin` nula queda `null`, fecha en texto y `DateTime` directo).
+
+**Verificación:** `flutter analyze` sin errores (51 avisos, sin cambios); `flutter test`: 61 pasan, los mismos 8 fallos previos.
+
+**Prueba manual sugerida:** poner `fecha_fin = NULL` a una promoción activa con `fecha_inicio` pasada y comprobar que se aplica en caja (local y nube).
 
 ---
 
