@@ -42,6 +42,22 @@ class PagoVentaInput {
   });
 }
 
+/// Calcula el movimiento de Kardex de una devolución por cancelación (H07):
+/// la cantidad devuelta se registra en positivo y la existencia aumenta.
+/// Se usa en las ramas local y nube de `cancelarVentaConDevolucion`.
+({double existenciaAnterior, double existenciaNueva, double cantidad})
+    calcularDevolucionInventario({
+  required double existenciaActual,
+  required double cantidadDevuelta,
+}) {
+  final cantidad = cantidadDevuelta.abs();
+  return (
+    existenciaAnterior: existenciaActual,
+    existenciaNueva: existenciaActual + cantidad,
+    cantidad: cantidad,
+  );
+}
+
 /// Repositorio de Ventas – 100 % local-first con transacción ACID
 /// según Diccionario de Datos - Abarrotes 3M.
 class VentasRepository {
@@ -499,22 +515,24 @@ class VentasRepository {
         final idProd = parseIntSafe(m['id_producto']);
         final cant = parseDecimal(m['cantidad']);
         final prod = await _db.supabase.from('tbl_productos').select('usa_inventario, existencia').eq('id_producto', idProd).maybeSingle();
-        if (prod != null && prod['usa_inventario'] == true) {
-          final existAnt = parseDecimal(prod['existencia']);
-          final existNueva = existAnt + cant;
+        if (prod != null && parseBool(prod['usa_inventario'])) {
+          final mov = calcularDevolucionInventario(
+            existenciaActual: parseDecimal(prod['existencia']),
+            cantidadDevuelta: cant,
+          );
           await _db.supabase.from('tbl_productos').update({
-            'existencia': existNueva,
+            'existencia': mov.existenciaNueva,
             'fecha_actualizacion': now,
           }).eq('id_producto', idProd);
 
           await _db.supabase.from('tbl_movimientos_inventario').insert({
             'id_producto': idProd,
             'tipo_movimiento': 'Cancelacion',
-            'cantidad': cant,
+            'cantidad': mov.cantidad,
             'id_usuario': idUsuario,
             'motivo': motivo,
-            'existencia_anterior': existAnt,
-            'existencia_nueva': existNueva,
+            'existencia_anterior': mov.existenciaAnterior,
+            'existencia_nueva': mov.existenciaNueva,
             'id_referencia': idVenta,
             'fecha_movimiento': now,
             'fecha_registro': now,
@@ -602,38 +620,58 @@ class VentasRepository {
         final idProd = parseIntSafe(m['id_producto']);
         final cant = parseDecimal(m['cantidad']);
 
+        // Bloquea la fila del producto para leer la existencia actual sin
+        // carreras con otras ventas/cancelaciones simultáneas.
         final pRes = await session.execute(
-          Sql.named('SELECT usa_inventario FROM tbl_productos WHERE id_producto = @p'),
+          Sql.named('''SELECT usa_inventario, existencia FROM tbl_productos
+               WHERE id_producto = @p FOR UPDATE'''),
           parameters: {'p': idProd},
         );
-        if (pRes.isNotEmpty && pRes.first.toColumnMap()['usa_inventario'] == true) {
-          await session.execute(
-            Sql.named('''UPDATE tbl_productos
-                 SET existencia = existencia + @cant,
-                     fecha_actualizacion = CURRENT_TIMESTAMP,
-                     sincronizado = FALSE
-                 WHERE id_producto = @p'''),
-            parameters: {'cant': cant, 'p': idProd},
-          );
+        if (pRes.isEmpty) continue;
+        final pRow = pRes.first.toColumnMap();
+        if (!parseBool(pRow['usa_inventario'])) continue;
 
-          await session.execute(
-            Sql.named('''INSERT INTO tbl_movimientos_inventario
-                 (id_producto, tipo_movimiento, cantidad, id_usuario, motivo,
-                  fecha_movimiento, fecha_registro, fecha_actualizacion,
-                  sincronizado, terminal_origen)
-                 VALUES
-                 (@p, 'Cancelacion', @cant, @u, @motivo,
-                  CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
-                  FALSE, @terminal)'''),
-            parameters: {
-              'p': idProd,
-              'cant': cant,
-              'u': idUsuario,
-              'motivo': motivo,
-              'terminal': terminalId,
-            },
-          );
-        }
+        final mov = calcularDevolucionInventario(
+          existenciaActual: parseDecimal(pRow['existencia']),
+          cantidadDevuelta: cant,
+        );
+
+        await session.execute(
+          Sql.named('''UPDATE tbl_productos
+               SET existencia = @exist_nueva,
+                   fecha_actualizacion = CURRENT_TIMESTAMP,
+                   sincronizado = FALSE,
+                   terminal_origen = @terminal
+               WHERE id_producto = @p'''),
+          parameters: {
+            'exist_nueva': mov.existenciaNueva,
+            'p': idProd,
+            'terminal': terminalId,
+          },
+        );
+
+        await session.execute(
+          Sql.named('''INSERT INTO tbl_movimientos_inventario
+               (id_producto, id_usuario, tipo_movimiento, cantidad,
+                existencia_anterior, existencia_nueva, id_referencia, motivo,
+                fecha_movimiento, fecha_registro, fecha_actualizacion,
+                sincronizado, terminal_origen)
+               VALUES
+               (@p, @u, 'Cancelacion', @cant,
+                @exist_ant, @exist_nueva, @id_ref, @motivo,
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
+                FALSE, @terminal)'''),
+          parameters: {
+            'p': idProd,
+            'u': idUsuario,
+            'cant': mov.cantidad,
+            'exist_ant': mov.existenciaAnterior,
+            'exist_nueva': mov.existenciaNueva,
+            'id_ref': idVenta,
+            'motivo': motivo,
+            'terminal': terminalId,
+          },
+        );
       }
 
       if (esCredito && idCliente != null) {
