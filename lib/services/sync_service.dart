@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as dev;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:postgres/postgres.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -156,8 +157,19 @@ class SyncService {
   Timer? _timer;
   bool _syncing = false;
 
+  /// Número de pausas activas (H01). Mientras sea mayor que cero,
+  /// [syncNow] no ejecuta PUSH ni PULL. Es un contador para tolerar pausas
+  /// anidadas: cada [pausar] exitoso debe cerrarse con un [reanudar].
+  int _pausas = 0;
+
   /// Indica si hay una sincronización en progreso.
   bool get isSyncing => _syncing;
+
+  /// Indica si la sincronización está pausada (por ejemplo, durante una restauración).
+  bool get enPausa => _pausas > 0;
+
+  @visibleForTesting
+  set syncingParaPruebas(bool valor) => _syncing = valor;
 
   /// Última vez que se completó una sincronización exitosa.
   DateTime? lastSyncTime;
@@ -187,6 +199,36 @@ class SyncService {
     syncNow();
   }
 
+  /// Pausa la sincronización y **espera** a que termine un ciclo en curso.
+  ///
+  /// Si el ciclo no termina en [maxEspera], deshace esta pausa y lanza
+  /// [TimeoutException], para no operar sobre datos que se están sincronizando.
+  Future<void> pausar({
+    Duration maxEspera = const Duration(seconds: 60),
+    Duration intervalo = const Duration(milliseconds: 100),
+  }) async {
+    _pausas++;
+    dev.log('[SyncService] ⏸️ Sincronización en pausa ($_pausas).');
+    final limite = DateTime.now().add(maxEspera);
+    while (_syncing) {
+      if (DateTime.now().isAfter(limite)) {
+        reanudar();
+        throw TimeoutException(
+          'La sincronización en curso no terminó a tiempo. Intente de nuevo en unos momentos.',
+          maxEspera,
+        );
+      }
+      await Future<void>.delayed(intervalo);
+    }
+  }
+
+  /// Quita una pausa puesta con [pausar].
+  void reanudar() {
+    if (_pausas == 0) return;
+    _pausas--;
+    dev.log('[SyncService] ▶️ Pausa liberada (quedan $_pausas).');
+  }
+
   /// Detiene el timer de sincronización.
   void dispose() {
     _timer?.cancel();
@@ -201,6 +243,11 @@ class SyncService {
   /// Ejecuta un ciclo completo de sincronización (PUSH + PULL).
   /// Si ya hay una sincronización en curso, no hace nada.
   Future<void> syncNow() async {
+    if (enPausa) {
+      dev.log('[SyncService] ⏸️ Sincronización en pausa, saltando...');
+      return;
+    }
+
     if (_db.isCloudOnlyMode) {
       dev.log('[SyncService] ⏭️ Modo Solo Nube: sincronización local omitida.');
       return;

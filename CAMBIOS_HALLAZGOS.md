@@ -11,8 +11,8 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 | H08 | Resuelto | `bc0c665` |
 | H10 | Resuelto | `ddf1a6d` |
 | H11 | Resuelto | `622169a` |
-| H09 | Resuelto | ver `git log --grep "fix(H09)"` |
-| H01 | Pendiente | |
+| H09 | Resuelto | `b080e73` |
+| H01 | Resuelto | ver `git log --grep "fix(H01)"` |
 | H02 | Pendiente | |
 | H14 | Pendiente | |
 | H13 | Pendiente | |
@@ -135,6 +135,27 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 - Con caché fría, cada FK distinta cuesta dos consultas (una a Supabase y una local). El primer PULL completo después del cambio será más lento; los siguientes son incrementales (H10/H11).
 - Las filas locales que ya se descargaron **antes** de este cambio con ids de Supabase sin traducir no se corrigen solas: sólo se reescriben cuando la fila vuelve a bajar. Si se detectan ventas con detalle o pagos cruzados, conviene revisarlas comparando por `uuid_sync`.
 - Prueba manual sugerida: con ids distintos en local y nube para la misma venta, hacer un PULL y comprobar por `uuid_sync` que detalle, pagos y Kardex locales quedan ligados a la venta local correcta.
+
+---
+
+## H01 — La restauración no pausaba la sincronización
+
+**Archivos:** `lib/services/sync_service.dart`, `lib/services/backup_service.dart`.
+
+**Cambio:**
+- `SyncService`:
+  - contador de pausas `_pausas` (tolera pausas anidadas) y getter `enPausa`;
+  - `Future<void> pausar({maxEspera = 60 s, intervalo = 100 ms})`: marca la pausa y **espera** a que termine el ciclo en curso (`_syncing`). Si no termina en 60 s, deshace su propia pausa y lanza `TimeoutException` con un mensaje en español, para no restaurar encima de una sincronización activa;
+  - `void reanudar()`: quita una pausa (nunca deja el contador negativo);
+  - `syncNow()` sale de inmediato si está en pausa, **antes** de cualquier otra verificación; esto cubre el `Timer.periodic` de 30 s y el botón de Configuración;
+  - `syncingParaPruebas` (`@visibleForTesting`) para simular un ciclo en curso en las pruebas.
+- `BackupService.restaurarRespaldo()`: `await SyncService.instance.pausar(); try { … } finally { SyncService.instance.reanudar(); }` alrededor de la restauración local y de la nube.
+
+**Pruebas nuevas:** `test/sync_pausa_test.dart` (6 casos): `syncNow` no sincroniza en pausa, pausas anidadas y `reanudar` de más, `pausar` espera al ciclo en curso, tiempo máximo con excepción y sin pausa colgada, y la restauración libera la pausa tanto si falla como si termina bien.
+
+**Verificación:** `flutter analyze` sin errores (51 avisos, sin cambios respecto a H09); `flutter test`: 54 pasan, los mismos 8 fallos previos.
+
+**Nota:** si al restaurar hay un ciclo de sincronización atorado más de 60 s, la restauración no se ejecuta y la pantalla muestra el error; basta con reintentar.
 
 ---
 

@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/helpers.dart';
 import 'database_service.dart';
+import 'sync_service.dart';
 
 /// Servicio para la creación, descarga, restauración y rotación automática de respaldos
 /// de las 14 tablas del sistema (Offline-First en PostgreSQL y Supabase).
@@ -269,14 +270,20 @@ class BackupService {
     final bool enLocal = destino == 'Local' || destino == 'Ambas';
     final bool enNube = destino == 'Nube' || destino == 'Ambas';
 
-    // 1. Restaurar en Local (PostgreSQL)
-    if (enLocal) {
-      await _restaurarLocal(tablas);
-    }
+    // H01: ningún PUSH/PULL debe correr sobre datos a medio restaurar.
+    await SyncService.instance.pausar();
+    try {
+      // 1. Restaurar en Local (PostgreSQL)
+      if (enLocal) {
+        await _restaurarLocal(tablas);
+      }
 
-    // 2. Restaurar en Nube (Supabase)
-    if (enNube) {
-      await _restaurarNube(tablas);
+      // 2. Restaurar en Nube (Supabase)
+      if (enNube) {
+        await _restaurarNube(tablas);
+      }
+    } finally {
+      SyncService.instance.reanudar();
     }
   }
 
