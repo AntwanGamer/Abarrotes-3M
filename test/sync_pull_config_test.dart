@@ -33,5 +33,13 @@ void main() {
         BackupService.tablasOrdenadas,
       );
     });
+
+    test('catálogos con llave única natural exponen su columna de conflicto', () {
+      expect(_config('tbl_usuarios').uniqueColumn, 'nombre_usuario');
+      expect(_config('tbl_departamentos').uniqueColumn, 'nombre_departamento');
+      expect(_config('tbl_formas_pago').uniqueColumn, 'nombre_forma_pago');
+      expect(_config('tbl_productos').uniqueColumn, 'codigo_barras');
+      expect(_config('tbl_ventas').uniqueColumn, 'folio_ticket');
+    });
   });
 }

@@ -49,7 +49,7 @@ class Producto {
   });
 
   // Compatibilidad con código anterior
-  bool get seVendeAGranel => tipoVenta.toLowerCase() == 'granel';
+  bool get seVendeAGranel => tipoVenta.trim().toLowerCase().contains('granel');
   double get stockActual => existencia;
   double get stockMinimo => inventarioMinimo;
   int get idCategoria => idDepartamento;

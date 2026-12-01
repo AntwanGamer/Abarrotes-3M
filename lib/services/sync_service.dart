@@ -5,6 +5,7 @@ import 'dart:developer' as dev;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:postgres/postgres.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'database_service.dart';
 import 'sync_fk.dart';
@@ -33,6 +34,17 @@ class SyncService {
   /// Llave primaria real de `tbl_movimientos_inventario` (H08). La columna
   /// `id_movimiento` es otra, nullable y sin secuencia; no debe usarse como PK.
   static const String kardexIdColumn = 'id_movimiento_inv';
+
+  /// Llaves únicas naturales por tabla. Si la base local y Supabase tienen
+  /// el mismo registro con distinto `uuid_sync`, el PULL adopta el de Supabase
+  /// y el PUSH resuelve la colisión sin abortar la tabla.
+  static const Map<String, String> llavesUnicasPorTabla = {
+    'tbl_usuarios': 'nombre_usuario',
+    'tbl_departamentos': 'nombre_departamento',
+    'tbl_formas_pago': 'nombre_forma_pago',
+    'tbl_productos': 'codigo_barras',
+    'tbl_ventas': 'folio_ticket',
+  };
 
   /// FKs de cada tabla hacia su padre. Las usan el PUSH (id local → nube) y
   /// el PULL (id nube → local, H09), siempre pasando por el `uuid_sync` del padre.
@@ -154,6 +166,12 @@ class SyncService {
   late final DatabaseService _db;
   late TraductorFk _traductorPush;
   late TraductorFk _traductorPull;
+
+  /// Padres que se están trayendo bajo demanda en este ciclo (evita ciclos).
+  final Set<String> _padresEnCurso = <String>{};
+
+  /// Profundidad máxima al traer padres encadenados (detalle → producto → departamento).
+  static const int profundidadMaximaPadres = 5;
   Timer? _timer;
   bool _syncing = false;
 
@@ -430,21 +448,60 @@ class SyncService {
         // Sanitizar y preparar los datos para Supabase
         final datosParaSupabase = _prepararParaSupabase(map);
 
-        // Upsert por uuid_sync en Supabase
-        await _db.supabase.from(table).upsert(
-          datosParaSupabase,
-          onConflict: uuidColumn,
-        );
-
-        // Marcar como sincronizado en local
-        await _db.query(
-          'UPDATE $table SET sincronizado = TRUE WHERE $uuidColumn = @uuid',
-          params: {'uuid': uuid},
+        // Upsert por uuid_sync en Supabase (resolviendo colisión por llave única si aplica)
+        await _upsertEnSupabase(
+          table: table,
+          datos: datosParaSupabase,
+          uuidColumn: uuidColumn,
+          localUuid: uuid,
         );
       }
     } catch (e) {
       dev.log('[SyncService] ❌ Error en PUSH $table: $e');
     }
+  }
+
+  /// Sube una fila a Supabase por `uuid_sync` y la marca como sincronizada.
+  /// Si Supabase reporta colisión de llave única natural (`23505`), adopta
+  /// el `uuid_sync` remoto en local para evitar choques de catálogos/seeds.
+  Future<void> _upsertEnSupabase({
+    required String table,
+    required Map<String, dynamic> datos,
+    required String uuidColumn,
+    required String localUuid,
+  }) async {
+    var uuidFinal = localUuid;
+    try {
+      await _db.supabase.from(table).upsert(
+        datos,
+        onConflict: uuidColumn,
+      );
+    } on PostgrestException catch (e) {
+      final uniqueCol = llavesUnicasPorTabla[table];
+      final uniqueVal = uniqueCol != null ? datos[uniqueCol] : null;
+      if (e.code == '23505' && uniqueCol != null && uniqueVal != null) {
+        final existente = await _db.supabase
+            .from(table)
+            .select(uuidColumn)
+            .eq(uniqueCol, uniqueVal)
+            .maybeSingle();
+        final remoteUuid = existente?[uuidColumn]?.toString();
+        if (remoteUuid != null && remoteUuid.isNotEmpty) {
+          await _db.query(
+            'UPDATE $table SET $uuidColumn = @remoteUuid::uuid, sincronizado = TRUE WHERE $uuidColumn = @localUuid::uuid',
+            params: {'remoteUuid': remoteUuid, 'localUuid': localUuid},
+          );
+          dev.log('[SyncService] 🔁 PUSH $table: adoptado uuid_sync remoto ($remoteUuid) para $uniqueCol=$uniqueVal');
+          return;
+        }
+      }
+      rethrow;
+    }
+
+    await _db.query(
+      'UPDATE $table SET sincronizado = TRUE WHERE $uuidColumn = @uuid::uuid',
+      params: {'uuid': uuidFinal},
+    );
   }
 
   /// Sube registros de una tabla que tiene FK hacia otras tablas.
@@ -484,16 +541,12 @@ class SyncService {
         // Sanitizar y preparar los datos para Supabase
         final datosParaSupabase = _prepararParaSupabase(map);
 
-        // Upsert en Supabase
-        await _db.supabase.from(table).upsert(
-          datosParaSupabase,
-          onConflict: 'uuid_sync',
-        );
-
-        // Marcar como sincronizado en local
-        await _db.query(
-          'UPDATE $table SET sincronizado = TRUE WHERE uuid_sync = @uuid',
-          params: {'uuid': uuid},
+        // Upsert en Supabase (resolviendo colisión por llave única si aplica)
+        await _upsertEnSupabase(
+          table: table,
+          datos: datosParaSupabase,
+          uuidColumn: 'uuid_sync',
+          localUuid: uuid,
         );
       }
     } catch (e) {
@@ -553,12 +606,22 @@ class SyncService {
       // Valor viejo en UTC: convertirlo una sola vez a hora local sin zona.
       await prefs.setString(MarcaPull.clave, MarcaPull.formatear(MarcaPull.leer(guardada)!));
     }
-    final lastPull = MarcaPull.paraConsulta(prefs.getString(MarcaPull.clave));
+    final recuperacionHecha = prefs.getBool(MarcaPull.claveRecuperacion) ?? false;
+    if (!recuperacionHecha) {
+      dev.log('[SyncService] ♻️ PULL de recuperación: se descarga todo una vez para '
+          'recuperar filas que la marca anterior dejó fuera.');
+    }
+    final lastPull = MarcaPull.paraConsultaConRecuperacion(
+      prefs.getString(MarcaPull.clave),
+      recuperacionHecha: recuperacionHecha,
+    );
 
+    _padresEnCurso.clear();
     _traductorPull = TraductorFk(
       uuidEnOrigen: _uuidRemoto,
       idEnDestino: _idLocal,
       etiqueta: 'SyncService PULL',
+      traerPadre: _traerPadreRemoto,
     );
 
     var cicloCompleto = true;
@@ -584,6 +647,10 @@ class SyncService {
       MarcaPull.clave,
       MarcaPull.paraGuardar(inicioCiclo, omitidaMasAntigua: omitidaMasAntigua),
     );
+    if (!recuperacionHecha) {
+      await prefs.setBool(MarcaPull.claveRecuperacion, true);
+      dev.log('[SyncService] ♻️ PULL de recuperación terminado.');
+    }
 
     dev.log('[SyncService] ⬇️ PULL completado.');
   }
@@ -614,64 +681,118 @@ class SyncService {
       dev.log('[SyncService] ⬇️ ${config.table}: ${remoteRows.length} registros nuevos/actualizados');
 
       for (final remoteRow in remoteRows) {
-        final uuid = remoteRow['uuid_sync'] as String;
-        final map = Map<String, dynamic>.from(remoteRow);
-
-        // H09: traducir las FK de ids de Supabase a ids locales.
-        final fks = SyncFk.paraFila(config.table, map, config.fkMappings);
-        if (fks.isNotEmpty && !await _traductorPull.traducir(map, fks)) {
-          dev.log('[SyncService] ⏭️ PULL ${config.table}: fila omitida (FK no resuelta): $uuid');
+        final fila = Map<String, dynamic>.from(remoteRow as Map);
+        if (!await _aplicarFilaPull(config, fila)) {
           final ts = config.timestampColumn == null
               ? null
-              : MarcaPull.leer(remoteRow[config.timestampColumn]?.toString());
+              : MarcaPull.leer(fila[config.timestampColumn]?.toString());
           if (ts != null && (omitidaMasAntigua == null || ts.isBefore(omitidaMasAntigua))) {
             omitidaMasAntigua = ts;
           }
-          continue;
         }
-
-        // Construir las columnas de SET para el ON CONFLICT DO UPDATE
-        // Excluimos explícitamente sincronizado, uuid_sync y la PK para evitar error 42601
-        final setClauses = config.updateColumns
-            .where((col) => col != 'uuid_sync' && col != config.idColumn && col != 'sincronizado')
-            .map((col) => '$col = EXCLUDED.$col')
-            .toList();
-        // Dejar una única asignación explícita sincronizado = TRUE
-        setClauses.add('sincronizado = TRUE');
-
-        // Construir los nombres de columnas y placeholders
-        // No incluimos el id local del remoto (podría no coincidir)
-        map.remove(config.idColumn);
-        map['sincronizado'] = true; // Marcar como sincronizado al bajar
-
-        final columns = map.keys.toList();
-        final placeholders = columns.map((c) => '@$c').toList();
-
-        final sql = '''
-          INSERT INTO ${config.table} (${columns.join(', ')})
-          VALUES (${placeholders.join(', ')})
-          ON CONFLICT (uuid_sync) DO UPDATE SET
-          ${setClauses.join(', ')}
-        ''';
-
-        // Convertir valores JSONB (como permisos_ventanas) a String para postgres
-        final params = <String, dynamic>{};
-        for (final col in columns) {
-          var value = map[col];
-          if (value is Map || value is List) {
-            // postgres v3 acepta estos tipos directamente como JSONB
-            params[col] = value;
-          } else {
-            params[col] = value;
-          }
-        }
-
-        await _db.query(sql, params: params);
       }
       return _ResultadoPullTabla(true, omitidaMasAntigua);
     } catch (e) {
       dev.log('[SyncService] ❌ Error en PULL ${config.table}: $e');
       return _ResultadoPullTabla(false, omitidaMasAntigua);
+    }
+  }
+
+  /// Aplica en local una fila descargada de Supabase: traduce sus FK (trayendo
+  /// los padres que falten) y hace `INSERT … ON CONFLICT (uuid_sync) DO UPDATE`.
+  /// Devuelve `false` si se omitió porque algún padre no se pudo resolver.
+  Future<bool> _aplicarFilaPull(PullConfig config, Map<String, dynamic> remoteRow) async {
+    final uuid = remoteRow['uuid_sync'] as String;
+    final map = Map<String, dynamic>.from(remoteRow);
+
+    // H09: traducir las FK de ids de Supabase a ids locales.
+    final fks = SyncFk.paraFila(config.table, map, config.fkMappings);
+    if (fks.isNotEmpty && !await _traductorPull.traducir(map, fks)) {
+      dev.log('[SyncService] ⏭️ PULL ${config.table}: fila omitida (FK no resuelta): $uuid');
+      return false;
+    }
+
+    // Construir las columnas de SET para el ON CONFLICT DO UPDATE
+    // Excluimos explícitamente sincronizado, uuid_sync y la PK para evitar error 42601
+    final setClauses = config.updateColumns
+        .where((col) => col != 'uuid_sync' && col != config.idColumn && col != 'sincronizado')
+        .map((col) => '$col = EXCLUDED.$col')
+        .toList();
+    // Dejar una única asignación explícita sincronizado = TRUE
+    setClauses.add('sincronizado = TRUE');
+
+    // Construir los nombres de columnas y placeholders
+    // No incluimos el id local del remoto (podría no coincidir)
+    map.remove(config.idColumn);
+    map['sincronizado'] = true; // Marcar como sincronizado al bajar
+
+    // Si la tabla tiene llave única natural (ej. nombre_departamento),
+    // adoptar primero el uuid_sync de Supabase en el registro local
+    // coincidente para que ON CONFLICT (uuid_sync) lo actualice sin error.
+    final uniqueCol = config.uniqueColumn;
+    if (uniqueCol != null && map[uniqueCol] != null) {
+      await _db.query(
+        '''
+        UPDATE ${config.table}
+        SET uuid_sync = @uuid_sync::uuid
+        WHERE $uniqueCol = @unique_val
+          AND uuid_sync <> @uuid_sync::uuid
+        ''',
+        params: {
+          'uuid_sync': uuid,
+          'unique_val': map[uniqueCol],
+        },
+      );
+    }
+
+    final columns = map.keys.toList();
+    final placeholders = columns.map((c) => '@$c').toList();
+
+    final sql = '''
+      INSERT INTO ${config.table} (${columns.join(', ')})
+      VALUES (${placeholders.join(', ')})
+      ON CONFLICT (uuid_sync) DO UPDATE SET
+      ${setClauses.join(', ')}
+    ''';
+
+    // Convertir valores JSONB (como permisos_ventanas) a String para postgres
+    final params = <String, dynamic>{};
+    for (final col in columns) {
+      var value = map[col];
+      if (value is Map || value is List) {
+        // postgres v3 acepta estos tipos directamente como JSONB
+        params[col] = value;
+      } else {
+        params[col] = value;
+      }
+    }
+
+    await _db.query(sql, params: params);
+    return true;
+  }
+
+  /// Trae de Supabase el padre [uuid] de [tabla] que falta en local y lo
+  /// guarda con [_aplicarFilaPull] (que a su vez trae sus propios padres).
+  /// Así una fila cuyo padre nunca bajó no queda omitida para siempre.
+  Future<bool> _traerPadreRemoto(String tabla, String uuid) async {
+    final clave = '$tabla/$uuid';
+    if (_padresEnCurso.contains(clave) || _padresEnCurso.length >= profundidadMaximaPadres) {
+      return false;
+    }
+    final config = tablasPull.where((c) => c.table == tabla).firstOrNull;
+    if (config == null) return false;
+    _padresEnCurso.add(clave);
+    try {
+      final fila = await _db.supabase.from(tabla).select().eq('uuid_sync', uuid).maybeSingle();
+      if (fila == null) return false;
+      final ok = await _aplicarFilaPull(config, Map<String, dynamic>.from(fila));
+      if (ok) dev.log('[SyncService] 📥 PULL: padre traído bajo demanda $tabla.uuid_sync = $uuid');
+      return ok;
+    } catch (e) {
+      dev.log('[SyncService] ❌ No se pudo traer el padre $tabla.uuid_sync = $uuid: $e');
+      return false;
+    } finally {
+      _padresEnCurso.remove(clave);
     }
   }
 
@@ -739,6 +860,9 @@ class PullConfig {
   /// FKs a traducir de ids de Supabase a ids locales (H09); las mismas del PUSH.
   Map<String, FkMapping> get fkMappings =>
       SyncService.fkPorTabla[table] ?? const <String, FkMapping>{};
+
+  /// Llave única natural de la tabla (si existe) para adoptar el `uuid_sync` remoto.
+  String? get uniqueColumn => SyncService.llavesUnicasPorTabla[table];
 }
 
 /// Resultado de descargar una tabla.

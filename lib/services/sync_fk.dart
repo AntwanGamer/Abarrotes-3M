@@ -27,6 +27,10 @@ typedef BuscarUuidPadre = Future<String?> Function(String tabla, String idCol, O
 /// Busca el id del padre por su `uuid_sync` en la base de **destino**.
 typedef BuscarIdPadre = Future<Object?> Function(String tabla, String idCol, String uuid);
 
+/// Copia al destino el padre con [uuid] de [tabla] cuando todavía no existe
+/// ahí; devuelve `true` si quedó guardado.
+typedef TraerPadre = Future<bool> Function(String tabla, String uuid);
+
 /// Reglas de FK que dependen del contenido de la fila.
 class SyncFk {
   SyncFk._();
@@ -68,12 +72,18 @@ class TraductorFk {
   final BuscarIdPadre idEnDestino;
   final String etiqueta;
 
+  /// Opcional: si el padre no existe en el destino, se intenta traer
+  /// (por ejemplo, un departamento que nunca bajó). Si no se logra, la fila
+  /// se omite en este ciclo como antes.
+  final TraerPadre? traerPadre;
+
   final Map<String, Map<String, Object>> _cache = {};
 
   TraductorFk({
     required this.uuidEnOrigen,
     required this.idEnDestino,
     this.etiqueta = 'SyncFk',
+    this.traerPadre,
   });
 
   /// Reemplaza en [fila] cada FK de [fks] por el id correspondiente en la
@@ -113,7 +123,11 @@ class TraductorFk {
         return false;
       }
 
-      final idDestino = await idEnDestino(fk.parentTable, fk.parentIdCol, uuid);
+      var idDestino = await idEnDestino(fk.parentTable, fk.parentIdCol, uuid);
+      final traer = traerPadre;
+      if (idDestino == null && traer != null && await traer(fk.parentTable, uuid)) {
+        idDestino = await idEnDestino(fk.parentTable, fk.parentIdCol, uuid);
+      }
       if (idDestino == null) {
         dev.log('[$etiqueta] ⚠️ Padre aún no existe en destino: '
             '${fk.parentTable}.uuid_sync = $uuid');

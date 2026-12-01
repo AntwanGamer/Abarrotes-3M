@@ -61,6 +61,37 @@ void main() {
       expect(await bases.traductor().traducir(fila, fks), isFalse);
     });
 
+    test('trae el padre que falta en local y liga la fila', () async {
+      // "Bebidas Hielera" existe en la nube (id 14) pero nunca bajó a local.
+      bases.origen['tbl_departamentos'] = {14: 'uuid-d14'};
+      final traidos = <String>[];
+      final t = TraductorFk(
+        uuidEnOrigen: (tabla, _, id) async => bases.origen[tabla]?[id],
+        idEnDestino: (tabla, _, uuid) async => bases.destino[tabla]?[uuid],
+        traerPadre: (tabla, uuid) async {
+          traidos.add('$tabla/$uuid');
+          (bases.destino[tabla] ??= {})[uuid] = 30; // queda guardado con id local 30
+          return true;
+        },
+      );
+      final fila = <String, dynamic>{'id_departamento': 14};
+      final ok = await t.traducir(fila, SyncService.fkPorTabla['tbl_productos']!);
+      expect(ok, isTrue);
+      expect(fila['id_departamento'], 30);
+      expect(traidos, ['tbl_departamentos/uuid-d14']);
+    });
+
+    test('si no se puede traer el padre, la fila se omite como antes', () async {
+      bases.origen['tbl_departamentos'] = {14: 'uuid-d14'};
+      final t = TraductorFk(
+        uuidEnOrigen: (tabla, _, id) async => bases.origen[tabla]?[id],
+        idEnDestino: (tabla, _, uuid) async => bases.destino[tabla]?[uuid],
+        traerPadre: (_, _) async => false,
+      );
+      final fila = <String, dynamic>{'id_departamento': 14};
+      expect(await t.traducir(fila, SyncService.fkPorTabla['tbl_productos']!), isFalse);
+    });
+
     test('omite la fila si una FK obligatoria viene nula', () async {
       final fila = <String, dynamic>{'id_venta': null};
       final fks = {'id_venta': SyncService.fkPorTabla['tbl_pagos_venta']!['id_venta']!};

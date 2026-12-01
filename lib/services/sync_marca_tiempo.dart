@@ -17,6 +17,17 @@ class MarcaPull {
   /// Valor usado cuando nunca se ha hecho un PULL.
   static const String inicial = '1970-01-01T00:00:00.000';
 
+  /// Bandera de la descarga completa de recuperación. Mientras no esté en
+  /// `true`, el PULL baja todo desde [inicial] para recuperar filas que la
+  /// marca anterior (en UTC, antes de H11) dejó fuera. Se marca al terminar
+  /// un ciclo completo sin errores.
+  static const String claveRecuperacion = 'pull_recuperacion_completa_v1';
+
+  /// Marca con la que se consulta: [inicial] si falta la recuperación; si no,
+  /// la guardada menos el margen ([paraConsulta]).
+  static String paraConsultaConRecuperacion(String? guardada, {required bool recuperacionHecha}) =>
+      recuperacionHecha ? paraConsulta(guardada) : inicial;
+
   /// Formatea [fecha] en hora local sin zona: `yyyy-MM-ddTHH:mm:ss.SSS`.
   static String formatear(DateTime fecha) {
     final f = fecha.isUtc ? fecha.toLocal() : fecha;

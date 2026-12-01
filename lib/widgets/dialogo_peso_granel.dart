@@ -29,7 +29,8 @@ class DialogoPesoGranel extends StatefulWidget {
   static const String avisoSinBascula = 'Báscula no detectada — captura manual';
 
   /// `true` si el producto se vende a granel.
-  static bool esGranel(Producto p) => p.tipoVenta.trim().toLowerCase() == 'granel';
+  static bool esGranel(Producto p) =>
+      p.tipoVenta.trim().toLowerCase().contains('granel');
 
   /// Convierte el texto capturado (punto o coma decimal) a número.
   static double? interpretarCantidad(String texto) =>
@@ -137,6 +138,8 @@ class _DialogoPesoGranelState extends State<DialogoPesoGranel> {
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.pop(context),
+        const SingleActivator(LogicalKeyboardKey.enter): _confirmar,
+        const SingleActivator(LogicalKeyboardKey.numpadEnter): _confirmar,
       },
       child: AlertDialog(
         title: const Row(

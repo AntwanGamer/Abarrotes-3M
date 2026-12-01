@@ -62,6 +62,17 @@ void main() {
       );
     });
 
+    test('sin la recuperación hecha se descarga todo desde el inicio', () {
+      expect(
+        MarcaPull.paraConsultaConRecuperacion('2026-12-01T10:00:00.000', recuperacionHecha: false),
+        MarcaPull.inicial,
+      );
+      expect(
+        MarcaPull.paraConsultaConRecuperacion('2026-12-01T10:00:00.000', recuperacionHecha: true),
+        '2026-12-01T09:58:00.000',
+      );
+    });
+
     test('la marca guardada se puede volver a leer sin cambios', () {
       final inicio = DateTime(2026, 12, 1, 23, 59, 59, 999);
       final guardada = MarcaPull.paraGuardar(inicio);

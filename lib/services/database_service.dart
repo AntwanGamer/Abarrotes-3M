@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer' as dev;
 
 import 'package:flutter/foundation.dart';
+import 'package:bcrypt/bcrypt.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:postgres/postgres.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -136,6 +137,7 @@ class DatabaseService {
       _localPool = pool;
       isCloudOnlyMode = false;
       dev.log('[DatabaseService] ✅ PostgreSQL local conectado ($host:$port/$dbName)');
+      await asegurarDatosPorDefecto();
     } catch (e) {
       _localPool = null;
       isCloudOnlyMode = true;
@@ -266,6 +268,142 @@ class DatabaseService {
     } catch (_) {
       return false;
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Seed seguro de catálogos por defecto (sin colisiones de uuid_sync)
+  // ---------------------------------------------------------------------------
+
+  /// Asegura los registros mínimos en PostgreSQL local (`Sin Departamento`,
+  /// formas de pago básicas, configuración y usuario administrador si está
+  /// vacío). Si Supabase responde, adopta sus `uuid_sync` para evitar choques.
+  Future<void> asegurarDatosPorDefecto() async {
+    if (_localPool == null) return;
+    try {
+      final supabaseOk = await isSupabaseReachable();
+
+      // 1. Departamento por defecto: Sin Departamento
+      await _seedCatalogoConLlaveUnica(
+        table: 'tbl_departamentos',
+        uniqueCol: 'nombre_departamento',
+        uniqueVal: 'Sin Departamento',
+        supabaseOk: supabaseOk,
+        insertLocalConUuid: (uuid, sincronizado) => query(
+          '''
+          INSERT INTO tbl_departamentos
+            (nombre_departamento, estatus, uuid_sync, sincronizado, terminal_origen)
+          VALUES
+            ('Sin Departamento', 'Activo'::estatus_registro,
+             COALESCE(@uuid::uuid, gen_random_uuid()), @sincronizado, @terminal)
+          ON CONFLICT (nombre_departamento) DO UPDATE SET
+            uuid_sync = COALESCE(@uuid::uuid, tbl_departamentos.uuid_sync),
+            sincronizado = CASE WHEN @uuid IS NOT NULL THEN TRUE ELSE tbl_departamentos.sincronizado END
+          ''',
+          params: {
+            'uuid': uuid,
+            'sincronizado': sincronizado,
+            'terminal': terminalId,
+          },
+        ),
+      );
+
+      // 2. Formas de pago por defecto
+      for (final forma in const ['Efectivo', 'Tarjeta', 'Transferencia']) {
+        await _seedCatalogoConLlaveUnica(
+          table: 'tbl_formas_pago',
+          uniqueCol: 'nombre_forma_pago',
+          uniqueVal: forma,
+          supabaseOk: supabaseOk,
+          insertLocalConUuid: (uuid, sincronizado) => query(
+            '''
+            INSERT INTO tbl_formas_pago
+              (nombre_forma_pago, estatus, uuid_sync, sincronizado, terminal_origen)
+            VALUES
+              (@nombre, 'Activo'::estatus_registro,
+               COALESCE(@uuid::uuid, gen_random_uuid()), @sincronizado, @terminal)
+            ON CONFLICT (nombre_forma_pago) DO UPDATE SET
+              uuid_sync = COALESCE(@uuid::uuid, tbl_formas_pago.uuid_sync),
+              sincronizado = CASE WHEN @uuid IS NOT NULL THEN TRUE ELSE tbl_formas_pago.sincronizado END
+            ''',
+            params: {
+              'nombre': forma,
+              'uuid': uuid,
+              'sincronizado': sincronizado,
+              'terminal': terminalId,
+            },
+          ),
+        );
+      }
+
+      // 3. Configuración inicial (solo si local está vacío y nube tampoco tiene)
+      final cfgLocal = await query('SELECT COUNT(*) AS c FROM tbl_configuracion');
+      final cfgCount = int.tryParse(cfgLocal.first.toColumnMap()['c'].toString()) ?? 0;
+      if (cfgCount == 0) {
+        final tieneEnNube = supabaseOk &&
+            (await _supabaseClient!.from('tbl_configuracion').select('id_configuracion').limit(1)).isNotEmpty;
+        if (!tieneEnNube) {
+          await query(
+            '''
+            INSERT INTO tbl_configuracion
+              (nombre_negocio, mensaje_ticket, sincronizado, terminal_origen)
+            VALUES
+              ('Abarrotes 3M', '¡Gracias por su compra!', FALSE, @terminal)
+            ''',
+            params: {'terminal': terminalId},
+          );
+        }
+      }
+
+      // 4. Usuario administrador inicial (solo si local está vacío y nube tampoco tiene)
+      final usrLocal = await query('SELECT COUNT(*) AS c FROM tbl_usuarios');
+      final usrCount = int.tryParse(usrLocal.first.toColumnMap()['c'].toString()) ?? 0;
+      if (usrCount == 0) {
+        final tieneEnNube = supabaseOk &&
+            (await _supabaseClient!.from('tbl_usuarios').select('id_usuario').limit(1)).isNotEmpty;
+        if (!tieneEnNube) {
+          final hash = BCrypt.hashpw('admin', BCrypt.gensalt());
+          await query(
+            '''
+            INSERT INTO tbl_usuarios
+              (nombre_completo, nombre_usuario, hash_password, permisos_ventanas,
+               estatus, sincronizado, terminal_origen)
+            VALUES
+              ('Administrador General', 'admin', @hash, @permisos::jsonb,
+               'Activo'::estatus_registro, FALSE, @terminal)
+            ON CONFLICT (nombre_usuario) DO NOTHING
+            ''',
+            params: {
+              'hash': hash,
+              'permisos': '{"ventas":true,"clientes":true,"productos":true,"inventario":true,"corte":true,"reportes":true,"configuracion":true,"usuarios_gestionar":true,"movimientos_caja":true}',
+              'terminal': terminalId,
+            },
+          );
+        }
+      }
+    } catch (e) {
+      dev.log('[DatabaseService] ⚠️ Error en seed por defecto (no bloqueante): $e');
+    }
+  }
+
+  Future<void> _seedCatalogoConLlaveUnica({
+    required String table,
+    required String uniqueCol,
+    required String uniqueVal,
+    required bool supabaseOk,
+    required Future<void> Function(String? uuidRemoto, bool sincronizado) insertLocalConUuid,
+  }) async {
+    String? uuidRemoto;
+    if (supabaseOk && _supabaseClient != null) {
+      try {
+        final row = await _supabaseClient!
+            .from(table)
+            .select('uuid_sync')
+            .eq(uniqueCol, uniqueVal)
+            .maybeSingle();
+        uuidRemoto = row?['uuid_sync']?.toString();
+      } catch (_) {}
+    }
+    await insertLocalConUuid(uuidRemoto, uuidRemoto != null);
   }
 
   // ---------------------------------------------------------------------------
