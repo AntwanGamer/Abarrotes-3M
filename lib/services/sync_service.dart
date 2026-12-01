@@ -6,6 +6,7 @@ import 'package:postgres/postgres.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'database_service.dart';
+import 'sync_marca_tiempo.dart';
 
 /// Motor de sincronización bidireccional entre PostgreSQL local y Supabase.
 ///
@@ -467,25 +468,39 @@ class SyncService {
   Future<void> _pull() async {
     dev.log('[SyncService] ⬇️ PULL iniciado...');
 
-    final prefs = await SharedPreferences.getInstance();
-    final lastPullStr = prefs.getString('last_pull_timestamp');
-    final lastPull = lastPullStr ?? '1970-01-01T00:00:00Z';
+    // H11: la marca se toma ANTES de descargar, para que un cambio hecho en
+    // la nube durante este ciclo se vuelva a pedir en el siguiente.
+    final inicioCiclo = DateTime.now();
 
+    final prefs = await SharedPreferences.getInstance();
+    final guardada = prefs.getString(MarcaPull.clave);
+    if (MarcaPull.esFormatoAnterior(guardada)) {
+      // Valor viejo en UTC: convertirlo una sola vez a hora local sin zona.
+      await prefs.setString(MarcaPull.clave, MarcaPull.formatear(MarcaPull.leer(guardada)!));
+    }
+    final lastPull = MarcaPull.paraConsulta(prefs.getString(MarcaPull.clave));
+
+    var cicloCompleto = true;
     for (final config in tablasPull) {
-      await _pullTable(config, lastPull);
+      final ok = await _pullTable(config, lastPull);
+      if (!ok) cicloCompleto = false;
     }
 
-    // Actualizar timestamp del último pull
-    await prefs.setString(
-      'last_pull_timestamp',
-      DateTime.now().toUtc().toIso8601String(),
-    );
+    if (!cicloCompleto) {
+      // No avanzar la marca: las tablas con error se reintentan completas
+      // desde la marca anterior en el siguiente ciclo.
+      dev.log('[SyncService] ⚠️ PULL incompleto; se conserva last_pull_timestamp.');
+      return;
+    }
+
+    await prefs.setString(MarcaPull.clave, MarcaPull.paraGuardar(inicioCiclo));
 
     dev.log('[SyncService] ⬇️ PULL completado.');
   }
 
   /// Descarga y aplica registros de una tabla específica.
-  Future<void> _pullTable(PullConfig config, String lastPull) async {
+  /// Devuelve `false` si hubo un error, para no avanzar `last_pull_timestamp`.
+  Future<bool> _pullTable(PullConfig config, String lastPull) async {
     try {
       // Consultar registros modificados después del último pull
       final List<dynamic> remoteRows;
@@ -502,7 +517,7 @@ class SyncService {
             .order(config.idColumn);
       }
 
-      if (remoteRows.isEmpty) return;
+      if (remoteRows.isEmpty) return true;
 
       dev.log('[SyncService] ⬇️ ${config.table}: ${remoteRows.length} registros nuevos/actualizados');
 
@@ -548,8 +563,10 @@ class SyncService {
 
         await _db.query(sql, params: params);
       }
+      return true;
     } catch (e) {
       dev.log('[SyncService] ❌ Error en PULL ${config.table}: $e');
+      return false;
     }
   }
 }

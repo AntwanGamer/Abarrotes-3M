@@ -9,8 +9,8 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 |---|---|---|
 | H07 | Resuelto | `8c26a36` |
 | H08 | Resuelto | `bc0c665` |
-| H10 | Resuelto | ver `git log --grep "fix(H10)"` |
-| H11 | Pendiente | |
+| H10 | Resuelto | `ddf1a6d` |
+| H11 | Resuelto | ver `git log --grep "fix(H11)"` |
 | H09 | Pendiente | |
 | H01 | Pendiente | |
 | H02 | Pendiente | |
@@ -85,6 +85,33 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 **Pruebas nuevas:** `test/sync_pull_config_test.dart` (4 casos: detalle incremental por `fecha_registro`; ninguna tabla sin columna de tiempo; la columna de tiempo viaja en las columnas de cada tabla; el PULL cubre las 14 tablas en el mismo orden que el respaldo).
 
 **Verificación:** `flutter analyze` sin errores (52 avisos, igual que la línea base); `flutter test`: 29 pasan, los mismos 8 fallos previos.
+
+---
+
+## H11 — `last_pull_timestamp` en UTC contra columnas en hora local
+
+**Archivos:** `lib/services/sync_marca_tiempo.dart` (nuevo), `lib/services/sync_service.dart`.
+
+**Cambio:**
+- Nueva clase pura `MarcaPull` con la lógica de la marca:
+  - `formatear`: hora local sin zona, `yyyy-MM-ddTHH:mm:ss.SSS` (sin `Z`), igual que las columnas `timestamp without time zone`.
+  - `leer` / `esFormatoAnterior`: reconocen un valor viejo en UTC (con `Z`) y lo convierten a hora local.
+  - `paraConsulta`: marca guardada **menos 2 minutos** de margen; sin marca, `1970-01-01T00:00:00.000`.
+  - `paraGuardar(inicioCiclo, omitidaMasAntigua:)`: guarda `min(inicio del ciclo, fila omitida más antigua − 1 ms)`. El parámetro de filas omitidas queda listo para H09.
+- `_pull()`:
+  - toma la marca (`DateTime.now()`) **antes** de empezar las descargas;
+  - si `SharedPreferences` trae el valor viejo con `Z`, lo reescribe una sola vez en hora local;
+  - consulta con `MarcaPull.paraConsulta(...)`;
+  - guarda la nueva marca **sólo si todas las tablas se descargaron sin error**; si alguna falló, conserva la anterior para reintentar.
+- `_pullTable()` ahora devuelve `Future<bool>` (`false` si hubo excepción). El manejo de errores por tabla no cambia: un error sigue sin detener las demás tablas.
+
+**Resultado:** la comparación ya no está desfasada 7 horas; un cambio hecho en Supabase mientras corre un PULL se vuelve a pedir en el ciclo siguiente (por la marca tomada al inicio y el margen); un ciclo sin cambios remotos sólo vuelve a traer lo escrito en los últimos 2 minutos, que el `ON CONFLICT (uuid_sync) DO UPDATE` aplica sin efectos.
+
+**Pruebas nuevas:** `test/sync_marca_tiempo_test.dart` (9 casos: formato local sin `Z`, conversión de UTC, valores ausentes o inválidos, margen de 2 min, detección y conversión del formato anterior, marca con y sin fila omitida, ida y vuelta formatear/leer).
+
+**Verificación:** `flutter analyze` sin errores (52 avisos, igual que la línea base); `flutter test`: 38 pasan, los mismos 8 fallos previos.
+
+**Nota:** la marca usa el reloj de la caja. Si la hora de Windows de la caja está mal, el margen de 2 minutos no lo compensa; conviene tener la sincronización de hora de Windows activa.
 
 ---
 
