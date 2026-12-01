@@ -4,6 +4,7 @@ import '../models/helpers.dart';
 import '../models/producto.dart';
 import '../services/database_service.dart';
 
+// mensaje de soto solo para actualizar el brench main
 /// Modelo de fila para la visualización del Reporte de Inventario.
 class ItemReporteInventario {
   final int idProducto;
@@ -32,6 +33,7 @@ class ItemReporteInventario {
 
   double get valorCosto => existencia * costo;
   double get valorVenta => existencia * precioVenta;
+
 }
 
 /// Modelo de fila para la visualización de Productos Bajos en Inventario.

@@ -4,6 +4,7 @@ import '../models/abono.dart';
 import '../models/helpers.dart';
 import '../services/database_service.dart';
 
+// mensaje de soto solo para actualizar el brench main
 /// Movimiento unificado para el estado de cuenta del cliente (VENTA o ABONO).
 class MovimientoEstadoCuenta {
   final String tipo; // 'VENTA' | 'ABONO'

@@ -1,5 +1,3 @@
-import 'dart:convert';
-import 'package:csv/csv.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +10,8 @@ import '../models/promocion.dart';
 import '../repositories/auth_repository.dart';
 import '../repositories/catalogos_repository.dart';
 import '../repositories/productos_repository.dart';
+import '../services/product_export_service.dart';
+import '../services/product_import_parser.dart';
 
 /// Vista del módulo de Productos (estilo Eleventa).
 /// Incluye las 8 sub-pestañas conectadas a PostgreSQL local (Offline-First).
@@ -43,8 +43,7 @@ class _ProductosViewState extends State<ProductosView> {
     } catch (_) {}
   }
 
-  bool get _puedeEditar =>
-      AuthRepository.instance.tieneAcceso(PermisosVentanas.inventarioEditarKey);
+  bool get _puedeEditar => AuthRepository.instance.tieneAcceso(PermisosVentanas.inventarioEditarKey);
 
   void _irAModificar(Producto p) {
     setState(() {
@@ -62,10 +61,7 @@ class _ProductosViewState extends State<ProductosView> {
 
         // 2. Contenido de la sub-pestaña seleccionada
         Expanded(
-          child: Container(
-            color: const Color(0xFFF8FAFC),
-            child: _buildContenido(),
-          ),
+          child: Container(color: const Color(0xFFF8FAFC), child: _buildContenido()),
         ),
       ],
     );
@@ -96,10 +92,7 @@ class _ProductosViewState extends State<ProductosView> {
           const SizedBox(width: 6),
           _buildBotonTab('Promociones', Icons.star_border_rounded),
           const SizedBox(width: 6),
-          if (_puedeEditar) ...[
-            _buildBotonTab('Importar', Icons.file_download_outlined),
-            const SizedBox(width: 6),
-          ],
+          if (_puedeEditar) ...[_buildBotonTab('Importar', Icons.file_download_outlined), const SizedBox(width: 6)],
           _buildBotonTab('Catálogo', Icons.menu_book_outlined),
         ],
       ),
@@ -116,19 +109,12 @@ class _ProductosViewState extends State<ProductosView> {
         decoration: BoxDecoration(
           color: activo ? const Color(0xFFFEF3C7) : Colors.transparent,
           borderRadius: BorderRadius.circular(6),
-          border: Border.all(
-            color: activo ? const Color(0xFFF59E0B) : const Color(0xFFE2E8F0),
-            width: activo ? 1.5 : 1,
-          ),
+          border: Border.all(color: activo ? const Color(0xFFF59E0B) : const Color(0xFFE2E8F0), width: activo ? 1.5 : 1),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              icono,
-              size: 16,
-              color: activo ? const Color(0xFFB45309) : AppColors.textSecondary,
-            ),
+            Icon(icono, size: 16, color: activo ? const Color(0xFFB45309) : AppColors.textSecondary),
             const SizedBox(width: 6),
             Text(
               titulo,
@@ -147,10 +133,7 @@ class _ProductosViewState extends State<ProductosView> {
   Widget _buildContenido() {
     switch (_subOpcion) {
       case 'Nuevo':
-        return _FormularioProducto(
-          departamentos: _departamentos,
-          onGuardado: () => setState(() => _subOpcion = 'Catálogo'),
-        );
+        return _FormularioProducto(departamentos: _departamentos, onGuardado: () => setState(() => _subOpcion = 'Catálogo'));
       case 'Modificar':
         return _PestanaModificar(
           productoInicial: _productoAModificar,
@@ -161,14 +144,9 @@ class _ProductosViewState extends State<ProductosView> {
           }),
         );
       case 'Eliminar':
-        return _PestanaEliminar(
-          onEliminado: () => setState(() => _subOpcion = 'Catálogo'),
-        );
+        return _PestanaEliminar(onEliminado: () => setState(() => _subOpcion = 'Catálogo'));
       case 'Departamentos':
-        return _PestanaDepartamentos(
-          departamentos: _departamentos,
-          onDepartamentosCambiados: _cargarDepartamentos,
-        );
+        return _PestanaDepartamentos(departamentos: _departamentos, onDepartamentosCambiados: _cargarDepartamentos);
       case 'Ventas por Periodo':
         return _PestanaVentasPeriodo(departamentos: _departamentos);
       case 'Promociones':
@@ -182,10 +160,7 @@ class _ProductosViewState extends State<ProductosView> {
         );
       case 'Catálogo':
       default:
-        return _PestanaCatalogo(
-          departamentos: _departamentos,
-          onEditar: _irAModificar,
-        );
+        return _PestanaCatalogo(departamentos: _departamentos, onEditar: _irAModificar);
     }
   }
 }
@@ -198,12 +173,7 @@ class _FormularioProducto extends StatefulWidget {
   final List<Departamento> departamentos;
   final VoidCallback onGuardado;
 
-  const _FormularioProducto({
-    super.key,
-    this.producto,
-    required this.departamentos,
-    required this.onGuardado,
-  });
+  const _FormularioProducto({super.key, this.producto, required this.departamentos, required this.onGuardado});
 
   @override
   State<_FormularioProducto> createState() => _FormularioProductoState();
@@ -372,9 +342,9 @@ class _FormularioProductoState extends State<_FormularioProducto> {
     final codigo = _codigoCtrl.text.trim();
     final desc = _descCtrl.text.trim();
     if (codigo.isEmpty || desc.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Código de barras y descripción son obligatorios'), backgroundColor: AppColors.error),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Código de barras y descripción son obligatorios'), backgroundColor: AppColors.error));
       _focusCodigo.requestFocus();
       return;
     }
@@ -410,9 +380,7 @@ class _FormularioProductoState extends State<_FormularioProducto> {
           idDepartamento: deptoId,
         );
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Producto "$desc" creado exitosamente.'), backgroundColor: Colors.green.shade700),
-          );
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Producto "$desc" creado exitosamente.'), backgroundColor: Colors.green.shade700));
           _limpiarFormularioNuevo();
         }
       } else {
@@ -441,18 +409,16 @@ class _FormularioProductoState extends State<_FormularioProducto> {
         );
         await ProductosRepository.instance.actualizar(actualizado);
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Producto "$desc" actualizado exitosamente.'), backgroundColor: Colors.green.shade700),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('Producto "$desc" actualizado exitosamente.'), backgroundColor: Colors.green.shade700));
         }
       }
       widget.onGuardado();
     } catch (e) {
       if (mounted) {
         setState(() => _guardando = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al guardar: $e'), backgroundColor: AppColors.error),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error al guardar: $e'), backgroundColor: AppColors.error));
       }
     } finally {
       if (mounted) setState(() => _guardando = false);
@@ -509,11 +475,7 @@ class _FormularioProductoState extends State<_FormularioProducto> {
                       child: TextField(
                         controller: _descCtrl,
                         focusNode: _focusDesc,
-                        decoration: const InputDecoration(
-                          hintText: 'Ej. Coca Cola 600ml Desechable',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
+                        decoration: const InputDecoration(hintText: 'Ej. Coca Cola 600ml Desechable', border: OutlineInputBorder(), isDense: true),
                         onSubmitted: (_) => _focusDepto.requestFocus(),
                       ),
                     ),
@@ -528,26 +490,21 @@ class _FormularioProductoState extends State<_FormularioProducto> {
                       onKeyEvent: (node, event) {
                         if (event is! KeyDownEvent) return KeyEventResult.ignored;
 
-                        if (event.logicalKey == LogicalKeyboardKey.enter ||
-                            event.logicalKey == LogicalKeyboardKey.tab) {
+                        if (event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.tab) {
                           _focusTipoVenta.requestFocus();
                           return KeyEventResult.handled;
                         }
 
                         if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
                           if (widget.departamentos.isNotEmpty) {
-                            final currentIndex = widget.departamentos.indexWhere(
-                              (d) => d.idDepartamento == _idDepartamento,
-                            );
+                            final currentIndex = widget.departamentos.indexWhere((d) => d.idDepartamento == _idDepartamento);
                             final nextIndex = (currentIndex + 1) % widget.departamentos.length;
                             setState(() => _idDepartamento = widget.departamentos[nextIndex].idDepartamento);
                           }
                           return KeyEventResult.handled;
                         } else if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
                           if (widget.departamentos.isNotEmpty) {
-                            final currentIndex = widget.departamentos.indexWhere(
-                              (d) => d.idDepartamento == _idDepartamento,
-                            );
+                            final currentIndex = widget.departamentos.indexWhere((d) => d.idDepartamento == _idDepartamento);
                             final prevIndex = (currentIndex - 1 + widget.departamentos.length) % widget.departamentos.length;
                             setState(() => _idDepartamento = widget.departamentos[prevIndex].idDepartamento);
                           }
@@ -560,10 +517,7 @@ class _FormularioProductoState extends State<_FormularioProducto> {
                         height: 42,
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         decoration: BoxDecoration(
-                          border: Border.all(
-                            color: _focusDepto.hasFocus ? const Color(0xFFD97706) : Colors.grey.shade400,
-                            width: _focusDepto.hasFocus ? 2 : 1,
-                          ),
+                          border: Border.all(color: _focusDepto.hasFocus ? const Color(0xFFD97706) : Colors.grey.shade400, width: _focusDepto.hasFocus ? 2 : 1),
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: DropdownButtonHideUnderline(
@@ -572,9 +526,7 @@ class _FormularioProductoState extends State<_FormularioProducto> {
                             isExpanded: true,
                             focusNode: FocusNode(skipTraversal: true),
                             hint: const Text('Seleccionar departamento [↑/↓]'),
-                            items: widget.departamentos
-                                .map((d) => DropdownMenuItem(value: d.idDepartamento, child: Text(d.nombreDepartamento)))
-                                .toList(),
+                            items: widget.departamentos.map((d) => DropdownMenuItem(value: d.idDepartamento, child: Text(d.nombreDepartamento))).toList(),
                             onChanged: (v) {
                               setState(() => _idDepartamento = v);
                               _focusTipoVenta.requestFocus();
@@ -594,18 +546,15 @@ class _FormularioProductoState extends State<_FormularioProducto> {
                       onKeyEvent: (node, event) {
                         if (event is! KeyDownEvent) return KeyEventResult.ignored;
 
-                        if (event.logicalKey == LogicalKeyboardKey.enter ||
-                            event.logicalKey == LogicalKeyboardKey.tab) {
+                        if (event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.tab) {
                           _focusCosto.requestFocus();
                           return KeyEventResult.handled;
                         }
 
-                        if (event.logicalKey == LogicalKeyboardKey.arrowLeft ||
-                            event.logicalKey == LogicalKeyboardKey.arrowUp) {
+                        if (event.logicalKey == LogicalKeyboardKey.arrowLeft || event.logicalKey == LogicalKeyboardKey.arrowUp) {
                           setState(() => _tipoVenta = 'Unidad');
                           return KeyEventResult.handled;
-                        } else if (event.logicalKey == LogicalKeyboardKey.arrowRight ||
-                            event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                        } else if (event.logicalKey == LogicalKeyboardKey.arrowRight || event.logicalKey == LogicalKeyboardKey.arrowDown) {
                           setState(() => _tipoVenta = 'Granel');
                           return KeyEventResult.handled;
                         }
@@ -614,10 +563,7 @@ class _FormularioProductoState extends State<_FormularioProducto> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                         decoration: BoxDecoration(
-                          border: Border.all(
-                            color: _focusTipoVenta.hasFocus ? const Color(0xFFD97706) : Colors.transparent,
-                            width: 1.5,
-                          ),
+                          border: Border.all(color: _focusTipoVenta.hasFocus ? const Color(0xFFD97706) : Colors.transparent, width: 1.5),
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Row(
@@ -661,12 +607,7 @@ class _FormularioProductoState extends State<_FormularioProducto> {
                             controller: _costoCtrl,
                             focusNode: _focusCosto,
                             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: const InputDecoration(
-                              prefixText: '\$ ',
-                              hintText: '0.00',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
+                            decoration: const InputDecoration(prefixText: '\$ ', hintText: '0.00', border: OutlineInputBorder(), isDense: true),
                             onChanged: (_) => _calcularVenta(),
                             onSubmitted: (_) => _focusVenta.requestFocus(),
                           ),
@@ -680,12 +621,7 @@ class _FormularioProductoState extends State<_FormularioProducto> {
                             controller: _gananciaCtrl,
                             focusNode: _focusGanancia,
                             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: const InputDecoration(
-                              suffixText: '%',
-                              hintText: '20.00',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
+                            decoration: const InputDecoration(suffixText: '%', hintText: '20.00', border: OutlineInputBorder(), isDense: true),
                             onChanged: (_) => _calcularVenta(),
                             onSubmitted: (_) => _focusVenta.requestFocus(),
                           ),
@@ -704,12 +640,7 @@ class _FormularioProductoState extends State<_FormularioProducto> {
                         controller: _ventaCtrl,
                         focusNode: _focusVenta,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(
-                          prefixText: '\$ ',
-                          hintText: '0.00',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
+                        decoration: const InputDecoration(prefixText: '\$ ', hintText: '0.00', border: OutlineInputBorder(), isDense: true),
                         onChanged: (_) => _calcularGanancia(),
                         onSubmitted: (_) => _focusMayoreo.requestFocus(),
                       ),
@@ -729,12 +660,7 @@ class _FormularioProductoState extends State<_FormularioProducto> {
                             controller: _mayoreoCtrl,
                             focusNode: _focusMayoreo,
                             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: const InputDecoration(
-                              prefixText: '\$ ',
-                              hintText: '0.00',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
+                            decoration: const InputDecoration(prefixText: '\$ ', hintText: '0.00', border: OutlineInputBorder(), isDense: true),
                             onSubmitted: (_) => _focusCantMayoreo.requestFocus(),
                           ),
                         ),
@@ -747,11 +673,7 @@ class _FormularioProductoState extends State<_FormularioProducto> {
                             controller: _cantMayoreoCtrl,
                             focusNode: _focusCantMayoreo,
                             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: const InputDecoration(
-                              hintText: 'Cant.',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
+                            decoration: const InputDecoration(hintText: 'Cant.', border: OutlineInputBorder(), isDense: true),
                             onSubmitted: (_) => _focusUsaInv.requestFocus(),
                           ),
                         ),
@@ -922,7 +844,10 @@ class _FormularioProductoState extends State<_FormularioProducto> {
       children: [
         SizedBox(
           width: 140,
-          child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: Color(0xFF334155))),
+          child: Text(
+            label,
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: Color(0xFF334155)),
+          ),
         ),
         const SizedBox(width: 16),
         campo,
@@ -939,11 +864,7 @@ class _PestanaModificar extends StatefulWidget {
   final List<Departamento> departamentos;
   final VoidCallback onGuardado;
 
-  const _PestanaModificar({
-    this.productoInicial,
-    required this.departamentos,
-    required this.onGuardado,
-  });
+  const _PestanaModificar({this.productoInicial, required this.departamentos, required this.onGuardado});
 
   @override
   State<_PestanaModificar> createState() => _PestanaModificarState();
@@ -1037,7 +958,10 @@ class _PestanaModificarState extends State<_PestanaModificar> {
         if (_error != null)
           Padding(
             padding: const EdgeInsets.all(16),
-            child: Text(_error!, style: const TextStyle(color: AppColors.error, fontWeight: FontWeight.bold)),
+            child: Text(
+              _error!,
+              style: const TextStyle(color: AppColors.error, fontWeight: FontWeight.bold),
+            ),
           ),
 
         Expanded(
@@ -1130,17 +1054,15 @@ class _PestanaEliminarState extends State<_PestanaEliminar> {
       try {
         await ProductosRepository.instance.eliminar(_producto!.idProducto);
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Producto "${_producto!.descripcion}" dado de baja.'), backgroundColor: Colors.orange.shade800),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('Producto "${_producto!.descripcion}" dado de baja.'), backgroundColor: Colors.orange.shade800));
           widget.onEliminado();
         }
       } catch (e) {
         if (mounted) {
           setState(() => _eliminando = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Error al eliminar: $e'), backgroundColor: AppColors.error),
-          );
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error al eliminar: $e'), backgroundColor: AppColors.error));
         }
       }
     }
@@ -1165,8 +1087,10 @@ class _PestanaEliminarState extends State<_PestanaEliminar> {
                     children: [
                       Icon(Icons.delete_forever_rounded, color: AppColors.error, size: 24),
                       SizedBox(width: 8),
-                      Text('DAR DE BAJA UN PRODUCTO',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.error)),
+                      Text(
+                        'DAR DE BAJA UN PRODUCTO',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.error),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -1199,7 +1123,10 @@ class _PestanaEliminarState extends State<_PestanaEliminar> {
 
                   if (_error != null) ...[
                     const SizedBox(height: 12),
-                    Text(_error!, style: const TextStyle(color: AppColors.error, fontWeight: FontWeight.bold)),
+                    Text(
+                      _error!,
+                      style: const TextStyle(color: AppColors.error, fontWeight: FontWeight.bold),
+                    ),
                   ],
 
                   if (_producto != null) ...[
@@ -1252,10 +1179,7 @@ class _PestanaDepartamentos extends StatefulWidget {
   final List<Departamento> departamentos;
   final VoidCallback onDepartamentosCambiados;
 
-  const _PestanaDepartamentos({
-    required this.departamentos,
-    required this.onDepartamentosCambiados,
-  });
+  const _PestanaDepartamentos({required this.departamentos, required this.onDepartamentosCambiados});
 
   @override
   State<_PestanaDepartamentos> createState() => _PestanaDepartamentosState();
@@ -1344,11 +1268,7 @@ class _PestanaDepartamentosState extends State<_PestanaDepartamentos> {
                     const SizedBox(height: 14),
                     TextField(
                       controller: _nombreCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Nombre del departamento *',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
+                      decoration: const InputDecoration(labelText: 'Nombre del departamento *', border: OutlineInputBorder(), isDense: true),
                       onSubmitted: (_) => _guardarDepartamento(),
                     ),
                     const SizedBox(height: 14),
@@ -1389,8 +1309,12 @@ class _PestanaDepartamentosState extends State<_PestanaDepartamentos> {
                   headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
                   columns: const [
                     DataColumn(label: Text('ID')),
-                    DataColumn(label: Text('Nombre de Departamento', style: TextStyle(fontWeight: FontWeight.bold))),
-                    DataColumn(label: Text('Acciones', style: TextStyle(fontWeight: FontWeight.bold))),
+                    DataColumn(
+                      label: Text('Nombre de Departamento', style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
+                    DataColumn(
+                      label: Text('Acciones', style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
                   ],
                   rows: widget.departamentos.map((d) {
                     return DataRow(
@@ -1459,11 +1383,7 @@ class _PestanaVentasPeriodoState extends State<_PestanaVentasPeriodo> {
   Future<void> _cargar() async {
     setState(() => _cargando = true);
     try {
-      final res = await ProductosRepository.instance.obtenerVentasPorPeriodo(
-        fechaInicio: _fechaInicio,
-        fechaFin: _fechaFin,
-        idDepartamento: _idDepartamento,
-      );
+      final res = await ProductosRepository.instance.obtenerVentasPorPeriodo(fechaInicio: _fechaInicio, fechaFin: _fechaFin, idDepartamento: _idDepartamento);
       if (mounted) setState(() => _items = res);
     } catch (_) {}
     if (mounted) setState(() => _cargando = false);
@@ -1501,17 +1421,16 @@ class _PestanaVentasPeriodoState extends State<_PestanaVentasPeriodo> {
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
           child: Row(
             children: [
-              OutlinedButton.icon(
-                onPressed: _seleccionarRango,
-                icon: const Icon(Icons.date_range, size: 16),
-                label: Text('Periodo: $fIni - $fFin'),
-              ),
+              OutlinedButton.icon(onPressed: _seleccionarRango, icon: const Icon(Icons.date_range, size: 16), label: Text('Periodo: $fIni - $fFin')),
               const SizedBox(width: 16),
               const Text('Departamento: ', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
               Container(
                 height: 36,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(border: Border.all(color: const Color(0xFFD1D5DB)), borderRadius: BorderRadius.circular(6)),
+                decoration: BoxDecoration(
+                  border: Border.all(color: const Color(0xFFD1D5DB)),
+                  borderRadius: BorderRadius.circular(6),
+                ),
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<int?>(
                     value: _idDepartamento,
@@ -1527,8 +1446,10 @@ class _PestanaVentasPeriodoState extends State<_PestanaVentasPeriodo> {
                 ),
               ),
               const Spacer(),
-              Text('Total: \$${_totalVendido.toStringAsFixed(2)} • Utilidad: \$${_totalUtilidad.toStringAsFixed(2)}',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFFD97706))),
+              Text(
+                'Total: \$${_totalVendido.toStringAsFixed(2)} • Utilidad: \$${_totalUtilidad.toStringAsFixed(2)}',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFFD97706)),
+              ),
               const SizedBox(width: 12),
               IconButton(onPressed: _cargar, icon: const Icon(Icons.refresh)),
             ],
@@ -1540,45 +1461,57 @@ class _PestanaVentasPeriodoState extends State<_PestanaVentasPeriodo> {
           child: _cargando
               ? const Center(child: CircularProgressIndicator())
               : _items.isEmpty
-                  ? const Center(child: Text('No hay ventas completadas en el periodo seleccionado.'))
-                  : SingleChildScrollView(
-                      padding: const EdgeInsets.all(16),
-                      child: Card(
-                        elevation: 1,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        child: SizedBox(
-                          width: double.infinity,
-                          child: DataTable(
-                            headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
-                            columns: const [
-                              DataColumn(label: Text('Código', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Descripción', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Departamento', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Cantidad Vendida', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Total Vendido', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Utilidad Estimada', style: TextStyle(fontWeight: FontWeight.bold))),
-                            ],
-                            rows: _items.map((i) {
-                              return DataRow(
-                                cells: [
-                                  DataCell(Text(i.codigo)),
-                                  DataCell(Text(i.descripcion, style: const TextStyle(fontWeight: FontWeight.w600))),
-                                  DataCell(Text(i.departamento)),
-                                  DataCell(Text(i.cantidadVendida.toStringAsFixed(2))),
-                                  DataCell(Text('\$${i.totalVendido.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold))),
-                                  DataCell(
-                                    Text(
-                                      '\$${i.utilidadEstimada.toStringAsFixed(2)}',
-                                      style: TextStyle(fontWeight: FontWeight.bold, color: Colors.green.shade800),
-                                    ),
-                                  ),
-                                ],
-                              );
-                            }).toList(),
+              ? const Center(child: Text('No hay ventas completadas en el periodo seleccionado.'))
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Card(
+                    elevation: 1,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: DataTable(
+                        headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
+                        columns: const [
+                          DataColumn(
+                            label: Text('Código', style: TextStyle(fontWeight: FontWeight.bold)),
                           ),
-                        ),
+                          DataColumn(
+                            label: Text('Descripción', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                          DataColumn(
+                            label: Text('Departamento', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                          DataColumn(
+                            label: Text('Cantidad Vendida', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                          DataColumn(
+                            label: Text('Total Vendido', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                          DataColumn(
+                            label: Text('Utilidad Estimada', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                        ],
+                        rows: _items.map((i) {
+                          return DataRow(
+                            cells: [
+                              DataCell(Text(i.codigo)),
+                              DataCell(Text(i.descripcion, style: const TextStyle(fontWeight: FontWeight.w600))),
+                              DataCell(Text(i.departamento)),
+                              DataCell(Text(i.cantidadVendida.toStringAsFixed(2))),
+                              DataCell(Text('\$${i.totalVendido.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold))),
+                              DataCell(
+                                Text(
+                                  '\$${i.utilidadEstimada.toStringAsFixed(2)}',
+                                  style: TextStyle(fontWeight: FontWeight.bold, color: Colors.green.shade800),
+                                ),
+                              ),
+                            ],
+                          );
+                        }).toList(),
                       ),
                     ),
+                  ),
+                ),
         ),
       ],
     );
@@ -1659,67 +1592,84 @@ class _PestanaPromocionesState extends State<_PestanaPromociones> {
           child: _cargando
               ? const Center(child: CircularProgressIndicator())
               : _promociones.isEmpty
-                  ? const Center(child: Text('No hay promociones configuradas.'))
-                  : SingleChildScrollView(
-                      padding: const EdgeInsets.all(16),
-                      child: Card(
-                        elevation: 1,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        child: SizedBox(
-                          width: double.infinity,
-                          child: DataTable(
-                            headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
-                            columns: const [
-                              DataColumn(label: Text('Nombre Promoción', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Producto', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Tipo', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Regla / Descuento', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Vigencia', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Acciones', style: TextStyle(fontWeight: FontWeight.bold))),
-                            ],
-                            rows: _promociones.map((p) {
-                              final pr = p.promocion;
-                              String regla = '';
-                              if (pr.tipoPromocion == 'Multiple') {
-                                regla = 'Lleva ${pr.cantidadMinima.toStringAsFixed(0)} paga ${(pr.cantidadPaga ?? 0).toStringAsFixed(0)}';
-                              } else if (pr.tipoPromocion == 'Porcentaje') {
-                                regla = '${pr.valorDescuento.toStringAsFixed(1)}% de desc. (mín ${pr.cantidadMinima.toStringAsFixed(0)})';
-                              } else {
-                                regla = '\$${pr.valorDescuento.toStringAsFixed(2)} de desc. (mín ${pr.cantidadMinima.toStringAsFixed(0)})';
-                              }
-
-                              final fIni = '${pr.fechaInicio.day}/${pr.fechaInicio.month}/${pr.fechaInicio.year}';
-                              final fFin = '${pr.fechaFin.day}/${pr.fechaFin.month}/${pr.fechaFin.year}';
-
-                              return DataRow(
-                                cells: [
-                                  DataCell(Text(pr.nombrePromocion, style: const TextStyle(fontWeight: FontWeight.bold))),
-                                  DataCell(Text('${p.codigoBarras} - ${p.descripcionProducto}')),
-                                  DataCell(Text(pr.tipoPromocion)),
-                                  DataCell(Text(regla, style: TextStyle(fontWeight: FontWeight.w600, color: Colors.blue.shade900))),
-                                  DataCell(Text('$fIni a $fFin')),
-                                  DataCell(
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        IconButton(
-                                          icon: const Icon(Icons.edit_outlined, size: 18, color: AppColors.primary),
-                                          onPressed: () => _abrirDialogoPromocion(p),
-                                        ),
-                                        IconButton(
-                                          icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.error),
-                                          onPressed: () => _desactivar(pr.idPromocion),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              );
-                            }).toList(),
+              ? const Center(child: Text('No hay promociones configuradas.'))
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Card(
+                    elevation: 1,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: DataTable(
+                        headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
+                        columns: const [
+                          DataColumn(
+                            label: Text('Nombre Promoción', style: TextStyle(fontWeight: FontWeight.bold)),
                           ),
-                        ),
+                          DataColumn(
+                            label: Text('Producto', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                          DataColumn(
+                            label: Text('Tipo', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                          DataColumn(
+                            label: Text('Regla / Descuento', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                          DataColumn(
+                            label: Text('Vigencia', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                          DataColumn(
+                            label: Text('Acciones', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                        ],
+                        rows: _promociones.map((p) {
+                          final pr = p.promocion;
+                          String regla = '';
+                          if (pr.tipoPromocion == 'Multiple') {
+                            regla = 'Lleva ${pr.cantidadMinima.toStringAsFixed(0)} paga ${(pr.cantidadPaga ?? 0).toStringAsFixed(0)}';
+                          } else if (pr.tipoPromocion == 'Porcentaje') {
+                            regla = '${pr.valorDescuento.toStringAsFixed(1)}% de desc. (mín ${pr.cantidadMinima.toStringAsFixed(0)})';
+                          } else {
+                            regla = '\$${pr.valorDescuento.toStringAsFixed(2)} de desc. (mín ${pr.cantidadMinima.toStringAsFixed(0)})';
+                          }
+
+                          final fIni = '${pr.fechaInicio.day}/${pr.fechaInicio.month}/${pr.fechaInicio.year}';
+                          final fFin = '${pr.fechaFin.day}/${pr.fechaFin.month}/${pr.fechaFin.year}';
+
+                          return DataRow(
+                            cells: [
+                              DataCell(Text(pr.nombrePromocion, style: const TextStyle(fontWeight: FontWeight.bold))),
+                              DataCell(Text('${p.codigoBarras} - ${p.descripcionProducto}')),
+                              DataCell(Text(pr.tipoPromocion)),
+                              DataCell(
+                                Text(
+                                  regla,
+                                  style: TextStyle(fontWeight: FontWeight.w600, color: Colors.blue.shade900),
+                                ),
+                              ),
+                              DataCell(Text('$fIni a $fFin')),
+                              DataCell(
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      icon: const Icon(Icons.edit_outlined, size: 18, color: AppColors.primary),
+                                      onPressed: () => _abrirDialogoPromocion(p),
+                                    ),
+                                    IconButton(
+                                      icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.error),
+                                      onPressed: () => _desactivar(pr.idPromocion),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          );
+                        }).toList(),
                       ),
                     ),
+                  ),
+                ),
         ),
       ],
     );
@@ -1788,9 +1738,7 @@ class _DialogoFormularioPromocionState extends State<_DialogoFormularioPromocion
     final nombre = _nombreCtrl.text.trim();
     final idProd = _producto?.idProducto ?? widget.item?.promocion.idProducto;
     if (nombre.isEmpty || idProd == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ingresa el nombre y selecciona un producto.')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ingresa el nombre y selecciona un producto.')));
       return;
     }
 
@@ -1855,11 +1803,7 @@ class _DialogoFormularioPromocionState extends State<_DialogoFormularioPromocion
                   Expanded(
                     child: TextField(
                       controller: _busquedaProdCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Código de barras del producto *',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
+                      decoration: const InputDecoration(labelText: 'Código de barras del producto *', border: OutlineInputBorder(), isDense: true),
                       onSubmitted: _buscarProd,
                     ),
                   ),
@@ -1869,8 +1813,10 @@ class _DialogoFormularioPromocionState extends State<_DialogoFormularioPromocion
               ),
               if (_producto != null) ...[
                 const SizedBox(height: 6),
-                Text('Seleccionado: ${_producto!.descripcion}',
-                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.green)),
+                Text(
+                  'Seleccionado: ${_producto!.descripcion}',
+                  style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.green),
+                ),
               ],
               const SizedBox(height: 14),
 
@@ -1947,7 +1893,7 @@ class _DialogoFormularioPromocionState extends State<_DialogoFormularioPromocion
 }
 
 // =============================================================================
-// 7. SUB-PESTAÑA: IMPORTAR CSV
+// 7. SUB-PESTAÑA: IMPORTAR ARCHIVOS
 // =============================================================================
 class _PestanaImportarCSV extends StatefulWidget {
   final VoidCallback onImportado;
@@ -1958,70 +1904,53 @@ class _PestanaImportarCSV extends StatefulWidget {
 }
 
 class _PestanaImportarCSVState extends State<_PestanaImportarCSV> {
+  final _codigoAlternativoCtrl = TextEditingController();
   List<Map<String, dynamic>> _registros = [];
   bool _procesandoArchivo = false;
-  bool _importando = false;
+  bool _procesandoImportacion = false;
+  bool _resolviendoConflicto = false;
   String? _nombreArchivo;
+  int _indiceActual = 0;
+  int _importados = 0;
+  int _actualizados = 0;
+  int _omitidos = 0;
+  ProductoConDepartamento? _productoExistente;
+
+  @override
+  void dispose() {
+    _codigoAlternativoCtrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _seleccionarArchivo() async {
     setState(() => _procesandoArchivo = true);
     try {
-      final files = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['csv', 'txt'],
-      );
+      final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx', 'csv', 'txt']);
 
       if (files.isNotEmpty) {
         final file = files.first;
-        _nombreArchivo = file.name;
-
         final bytes = await file.readAsBytes();
-        final rawContent = utf8.decode(bytes);
-        final rows = csv.decode(rawContent);
-
-        if (rows.length > 1) {
-          // Encabezados en primera fila
-          final headers = rows.first.map((e) => e.toString().trim().toLowerCase()).toList();
-          final data = <Map<String, dynamic>>[];
-
-          for (int i = 1; i < rows.length; i++) {
-            final row = rows[i];
-            if (row.isEmpty) continue;
-            final map = <String, dynamic>{};
-            for (int h = 0; h < headers.length && h < row.length; h++) {
-              map[headers[h]] = row[h];
-            }
-
-            // Normalización de columnas comunes
-            final codigo = map['codigo_barras'] ?? map['codigo'] ?? map['barcode'] ?? '';
-            final desc = map['descripcion'] ?? map['nombre'] ?? map['producto'] ?? '';
-            final costo = map['precio_costo'] ?? map['costo'] ?? '0.00';
-            final venta = map['precio_venta'] ?? map['precio'] ?? '0.00';
-            final existencia = map['existencia'] ?? map['stock'] ?? '0';
-            final min = map['inventario_minimo'] ?? map['minimo'] ?? '0';
-            final depto = map['departamento'] ?? map['categoria'] ?? 'General';
-
-            if (codigo.toString().trim().isNotEmpty && desc.toString().trim().isNotEmpty) {
-              data.add({
-                'codigo_barras': codigo.toString().trim(),
-                'descripcion': desc.toString().trim(),
-                'precio_costo': costo,
-                'precio_venta': venta,
-                'existencia': existencia,
-                'inventario_minimo': min,
-                'departamento': depto.toString().trim(),
-              });
-            }
-          }
-
-          setState(() {
-            _registros = data;
-          });
+        final data = ProductImportParser.parseFile(file.name, bytes);
+        if (data.isEmpty) {
+          throw const FormatException('No se encontraron productos. Verifica los encabezados y que Código y Producto tengan datos.');
         }
+
+        setState(() {
+          _nombreArchivo = file.name;
+          _registros = data;
+          _indiceActual = 0;
+          _importados = 0;
+          _actualizados = 0;
+          _omitidos = 0;
+          _productoExistente = null;
+          _codigoAlternativoCtrl.clear();
+        });
+      } else {
+        return;
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error al leer CSV: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error al leer el archivo: $e')));
       }
     } finally {
       if (mounted) setState(() => _procesandoArchivo = false);
@@ -2029,14 +1958,49 @@ class _PestanaImportarCSVState extends State<_PestanaImportarCSV> {
   }
 
   Future<void> _confirmarImportacion() async {
-    if (_registros.isEmpty) return;
-    setState(() => _importando = true);
+    if (_registros.isEmpty || _procesandoImportacion) return;
+    setState(() {
+      _indiceActual = 0;
+      _importados = 0;
+      _actualizados = 0;
+      _omitidos = 0;
+      _productoExistente = null;
+      _procesandoImportacion = true;
+    });
+    await _procesarSiguiente();
+  }
+
+  Future<void> _procesarSiguiente() async {
     try {
-      final total = await ProductosRepository.instance.importarProductosCSV(_registros);
+      while (_indiceActual < _registros.length) {
+        final registro = _registros[_indiceActual];
+        final codigo = registro['codigo_barras'].toString();
+        final existente = await ProductosRepository.instance.buscarParaImportacion(codigo);
+        if (existente != null) {
+          _mostrarConflicto(existente);
+          return;
+        }
+
+        final total = await ProductosRepository.instance.importarProductosCSV([registro]);
+        if (total == 0) {
+          final conflictoPorCarrera = await ProductosRepository.instance.buscarParaImportacion(codigo);
+          if (conflictoPorCarrera == null) {
+            throw StateError('No se pudo importar el producto con código $codigo.');
+          }
+          _mostrarConflicto(conflictoPorCarrera);
+          return;
+        }
+        _importados += total;
+        _indiceActual++;
+      }
+
       if (mounted) {
+        setState(() => _procesandoImportacion = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('¡Importación completada! Se procesaron $total productos.'),
+            content: Text(
+              'Importación completada: $_importados agregados, $_actualizados sobrescritos y $_omitidos cancelados.',
+            ),
             backgroundColor: Colors.green.shade800,
           ),
         );
@@ -2044,12 +2008,244 @@ class _PestanaImportarCSVState extends State<_PestanaImportarCSV> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _importando = false);
+        setState(() => _procesandoImportacion = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error al importar a la base de datos: $e'), backgroundColor: AppColors.error));
+      }
+    }
+  }
+
+  void _mostrarConflicto(ProductoConDepartamento existente) {
+    if (!mounted) return;
+    setState(() {
+      _productoExistente = existente;
+      _codigoAlternativoCtrl.clear();
+      _procesandoImportacion = false;
+    });
+  }
+
+  Future<void> _crearConCodigoAlternativo() async {
+    final existente = _productoExistente;
+    if (existente == null || _resolviendoConflicto) return;
+
+    final codigo = _codigoAlternativoCtrl.text.trim();
+    final registro = _registros[_indiceActual];
+    if (codigo.isEmpty || codigo == registro['codigo_barras']) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ingresa un código diferente al del producto existente.')));
+      return;
+    }
+
+    setState(() => _resolviendoConflicto = true);
+    try {
+      final otroProducto = await ProductosRepository.instance.buscarParaImportacion(codigo);
+      if (otroProducto != null) {
+        throw StateError('El código $codigo ya está asignado a otro producto.');
+      }
+
+      final registroNuevo = Map<String, dynamic>.from(registro)..['codigo_barras'] = codigo;
+      final total = await ProductosRepository.instance.importarProductosCSV([registroNuevo]);
+      if (total != 1) {
+        throw StateError('No se pudo crear el producto con el código $codigo.');
+      }
+
+      if (mounted) {
+        setState(() {
+          _importados += total;
+          _indiceActual++;
+          _productoExistente = null;
+          _resolviendoConflicto = false;
+          _procesandoImportacion = true;
+        });
+        await _procesarSiguiente();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _resolviendoConflicto = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo crear el producto: $e'), backgroundColor: AppColors.error));
+      }
+    }
+  }
+
+  Future<void> _sobrescribirProductoExistente() async {
+    if (_productoExistente == null || _resolviendoConflicto) return;
+    setState(() => _resolviendoConflicto = true);
+    try {
+      final total = await ProductosRepository.instance.importarProductosCSV(
+        [_registros[_indiceActual]],
+        sobrescribirExistentes: true,
+      );
+      if (total != 1) {
+        throw StateError('No se pudo sobrescribir el producto existente.');
+      }
+
+      if (mounted) {
+        setState(() {
+          _actualizados += total;
+          _indiceActual++;
+          _productoExistente = null;
+          _resolviendoConflicto = false;
+          _procesandoImportacion = true;
+        });
+        await _procesarSiguiente();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _resolviendoConflicto = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al importar a la base de datos: $e'), backgroundColor: AppColors.error),
+          SnackBar(
+            content: Text('No se pudo sobrescribir el producto: $e'),
+            backgroundColor: AppColors.error,
+          ),
         );
       }
     }
+  }
+
+  Future<void> _cancelarProductoNuevo() async {
+    if (_productoExistente == null || _resolviendoConflicto) return;
+    setState(() {
+      _omitidos++;
+      _indiceActual++;
+      _productoExistente = null;
+      _procesandoImportacion = true;
+    });
+    await _procesarSiguiente();
+  }
+
+  Widget _tarjetaComparacion({
+    required String titulo,
+    required String codigo,
+    required String producto,
+    required String departamento,
+    required String existencia,
+    required Color color,
+  }) {
+    return Card(
+      color: Colors.white,
+      elevation: 2,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              titulo,
+              style: TextStyle(color: color, fontWeight: FontWeight.bold),
+            ),
+            const Divider(height: 24),
+            _datoComparacion('Código', codigo),
+            _datoComparacion('Producto', producto),
+            _datoComparacion('Departamento', departamento),
+            _datoComparacion('Existencia', existencia),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _datoComparacion(String etiqueta, String valor) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(etiqueta, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+          const SizedBox(height: 3),
+          Text(valor, style: const TextStyle(fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildComparacion() {
+    final existente = _productoExistente!;
+    final nuevo = _registros[_indiceActual];
+    final contenido = LayoutBuilder(
+      builder: (context, constraints) {
+        final tarjetaExistente = _tarjetaComparacion(
+          titulo: 'Producto existente',
+          codigo: existente.producto.codigoBarras,
+          producto: existente.producto.descripcion,
+          departamento: existente.nombreDepartamento,
+          existencia: existente.producto.usaInventario ? existente.producto.existencia.toString() : '-',
+          color: const Color(0xFFB45309),
+        );
+        final tarjetaNuevo = _tarjetaComparacion(
+          titulo: 'Producto nuevo del archivo',
+          codigo: nuevo['codigo_barras'].toString(),
+          producto: nuevo['descripcion'].toString(),
+          departamento: nuevo['departamento'].toString(),
+          existencia: nuevo['usa_inventario'] == true ? nuevo['existencia'].toString() : '-',
+          color: Colors.blue.shade700,
+        );
+        if (constraints.maxWidth >= 760) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: tarjetaExistente),
+              const SizedBox(width: 16),
+              Expanded(child: tarjetaNuevo),
+            ],
+          );
+        }
+        return Column(children: [tarjetaExistente, tarjetaNuevo]);
+      },
+    );
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1050),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'El código ${existente.producto.codigoBarras} ya existe '
+                '(${_indiceActual + 1} de ${_registros.length}).',
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 16),
+              contenido,
+              const SizedBox(height: 12),
+              TextField(
+                controller: _codigoAlternativoCtrl,
+                enabled: !_resolviendoConflicto,
+                decoration: const InputDecoration(
+                  labelText: 'Código para el nuevo producto',
+                  hintText: 'Escribe un código que no esté registrado',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _resolviendoConflicto ? null : _sobrescribirProductoExistente,
+                    icon: const Icon(Icons.sync),
+                    label: const Text('Sobrescribir existente'),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: _resolviendoConflicto ? null : _crearConCodigoAlternativo,
+                    icon: _resolviendoConflicto
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Icon(Icons.add_circle_outline),
+                    label: const Text('Crear nuevo producto'),
+                    style: ElevatedButton.styleFrom(backgroundColor: Colors.green.shade700, foregroundColor: Colors.white),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _resolviendoConflicto ? null : _cancelarProductoNuevo,
+                    icon: const Icon(Icons.cancel_outlined),
+                    label: const Text('Cancelar este producto'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -2062,23 +2258,24 @@ class _PestanaImportarCSVState extends State<_PestanaImportarCSV> {
           child: Row(
             children: [
               ElevatedButton.icon(
-                onPressed: _procesandoArchivo ? null : _seleccionarArchivo,
+                onPressed: _procesandoArchivo || _procesandoImportacion || _productoExistente != null ? null : _seleccionarArchivo,
                 icon: const Icon(Icons.file_upload),
-                label: const Text('Seleccionar Archivo .CSV'),
+                label: const Text('Seleccionar Excel o CSV'),
                 style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFD97706), foregroundColor: Colors.white),
               ),
               const SizedBox(width: 14),
               if (_nombreArchivo != null)
-                Text('Archivo: $_nombreArchivo (${_registros.length} filas leídas)',
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                Flexible(
+                  child: Text('Archivo: $_nombreArchivo (${_registros.length} filas leídas)', style: const TextStyle(fontWeight: FontWeight.bold)),
+                ),
               const Spacer(),
-              if (_registros.isNotEmpty)
+              if (_registros.isNotEmpty && _productoExistente == null)
                 ElevatedButton.icon(
-                  onPressed: _importando ? null : _confirmarImportacion,
-                  icon: _importando
+                  onPressed: _procesandoImportacion ? null : _confirmarImportacion,
+                  icon: _procesandoImportacion
                       ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                       : const Icon(Icons.check_circle_rounded),
-                  label: Text(_importando ? 'Importando...' : 'Confirmar Importación a Base de Datos'),
+                  label: Text(_procesandoImportacion ? 'Importando...' : 'Confirmar Importación a Base de Datos'),
                   style: ElevatedButton.styleFrom(backgroundColor: Colors.green.shade700, foregroundColor: Colors.white),
                 ),
             ],
@@ -2087,20 +2284,20 @@ class _PestanaImportarCSVState extends State<_PestanaImportarCSV> {
         const Divider(height: 1),
 
         Expanded(
-          child: _registros.isEmpty
+          child: _productoExistente != null
+              ? _buildComparacion()
+              : _registros.isEmpty
               ? Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(Icons.table_view_outlined, size: 64, color: Colors.grey.shade400),
                       const SizedBox(height: 12),
-                      const Text(
-                        'Selecciona un archivo .csv delimitado por comas.',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                      ),
+                      const Text('Selecciona un archivo Excel (.xlsx) o CSV.', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                       const SizedBox(height: 6),
                       const Text(
-                        'Columnas esperadas: codigo_barras, descripcion, precio_costo, precio_venta, existencia, inventario_minimo, departamento',
+                        'Se reconocen Código, Producto, P. Costo, P. Venta, P. Mayoreo, Departamento, '
+                        'Existencia, Inv. Mínimo, Inv. Máximo y Tipo de Venta.',
                         style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                     ],
@@ -2109,29 +2306,35 @@ class _PestanaImportarCSVState extends State<_PestanaImportarCSV> {
               : SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
                   child: Card(
-                    child: SizedBox(
-                      width: double.infinity,
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
                       child: DataTable(
                         headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
                         columns: const [
                           DataColumn(label: Text('Código')),
-                          DataColumn(label: Text('Descripción')),
+                          DataColumn(label: Text('Producto')),
                           DataColumn(label: Text('Costo')),
                           DataColumn(label: Text('Venta')),
+                          DataColumn(label: Text('Mayoreo')),
+                          DataColumn(label: Text('Departamento')),
                           DataColumn(label: Text('Existencia')),
                           DataColumn(label: Text('Mínimo')),
-                          DataColumn(label: Text('Departamento')),
+                          DataColumn(label: Text('Máximo')),
+                          DataColumn(label: Text('Tipo de venta')),
                         ],
                         rows: _registros.take(100).map((r) {
                           return DataRow(
                             cells: [
-                              DataCell(Text(r['codigo_barras'] ?? '')),
-                              DataCell(Text(r['descripcion'] ?? '')),
+                              DataCell(Text(r['codigo_barras'].toString())),
+                              DataCell(Text(r['descripcion'].toString())),
                               DataCell(Text('\$${r['precio_costo']}')),
                               DataCell(Text('\$${r['precio_venta']}')),
-                              DataCell(Text('${r['existencia']}')),
-                              DataCell(Text('${r['inventario_minimo']}')),
-                              DataCell(Text(r['departamento'] ?? '')),
+                              DataCell(Text('\$${r['precio_mayoreo']}')),
+                              DataCell(Text(r['departamento'].toString())),
+                              DataCell(Text(r['existencia'].toString())),
+                              DataCell(Text(r['inventario_minimo'].toString())),
+                              DataCell(Text(r['inventario_maximo'].toString())),
+                              DataCell(Text(r['tipo_venta'].toString())),
                             ],
                           );
                         }).toList(),
@@ -2152,10 +2355,7 @@ class _PestanaCatalogo extends StatefulWidget {
   final List<Departamento> departamentos;
   final void Function(Producto) onEditar;
 
-  const _PestanaCatalogo({
-    required this.departamentos,
-    required this.onEditar,
-  });
+  const _PestanaCatalogo({required this.departamentos, required this.onEditar});
 
   @override
   State<_PestanaCatalogo> createState() => _PestanaCatalogoState();
@@ -2166,6 +2366,7 @@ class _PestanaCatalogoState extends State<_PestanaCatalogo> {
   int? _idDepartamento;
   List<ProductoConDepartamento> _productos = [];
   bool _cargando = true;
+  bool _exportando = false;
 
   @override
   void initState() {
@@ -2182,10 +2383,7 @@ class _PestanaCatalogoState extends State<_PestanaCatalogo> {
   Future<void> _cargar() async {
     setState(() => _cargando = true);
     try {
-      final res = await ProductosRepository.instance.obtenerCatalogoCompleto(
-        idDepartamento: _idDepartamento,
-        busqueda: _busquedaCtrl.text,
-      );
+      final res = await ProductosRepository.instance.obtenerCatalogoCompleto(idDepartamento: _idDepartamento, busqueda: _busquedaCtrl.text);
       if (mounted) setState(() => _productos = res);
     } catch (_) {}
     if (mounted) setState(() => _cargando = false);
@@ -2214,11 +2412,60 @@ class _PestanaCatalogoState extends State<_PestanaCatalogo> {
     }
   }
 
+  Future<void> _exportarExcel() async {
+    if (_productos.isEmpty || _exportando) return;
+    setState(() => _exportando = true);
+    try {
+      final bytes = ProductExportService.generarExcel(_productos);
+      final now = DateTime.now();
+      final stamp =
+          '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_'
+          '${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
+      final uri = await FilePicker.saveFile(
+        dialogTitle: 'Exportar catálogo de productos',
+        fileName: 'catalogo_productos_$stamp.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        bytes: bytes,
+      );
+
+      if (uri != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Catálogo exportado correctamente.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error al exportar el catálogo: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _exportando = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
-        // Filtros superiores
+       /* // Filtros superiores
+        IconButton(
+          onPressed: () {
+            setState(() {
+              _busquedaCtrl.clear();
+              _idDepartamento = null;
+            });
+            _cargar();
+          },
+          icon: const Icon(Icons.discount),
+          tooltip: 'Limpiar filtros',
+        ),*/
         Container(
           color: Colors.white,
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
@@ -2242,7 +2489,10 @@ class _PestanaCatalogoState extends State<_PestanaCatalogo> {
               Container(
                 height: 36,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(border: Border.all(color: const Color(0xFFD1D5DB)), borderRadius: BorderRadius.circular(6)),
+                decoration: BoxDecoration(
+                  border: Border.all(color: const Color(0xFFD1D5DB)),
+                  borderRadius: BorderRadius.circular(6),
+                ),
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<int?>(
                     value: _idDepartamento,
@@ -2258,6 +2508,18 @@ class _PestanaCatalogoState extends State<_PestanaCatalogo> {
                 ),
               ),
               const Spacer(),
+              OutlinedButton.icon(
+                onPressed: _productos.isEmpty || _cargando || _exportando ? null : _exportarExcel,
+                icon: _exportando
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.file_download_outlined),
+                label: Text(_exportando ? 'Exportando...' : 'Exportar Excel'),
+              ),
+              const SizedBox(width: 10),
               Text('${_productos.length} productos', style: const TextStyle(fontWeight: FontWeight.bold)),
               const SizedBox(width: 10),
               IconButton(onPressed: _cargar, icon: const Icon(Icons.refresh)),
@@ -2270,59 +2532,73 @@ class _PestanaCatalogoState extends State<_PestanaCatalogo> {
           child: _cargando
               ? const Center(child: CircularProgressIndicator())
               : _productos.isEmpty
-                  ? const Center(child: Text('No hay productos que coincidan con la búsqueda.'))
-                  : SingleChildScrollView(
-                      padding: const EdgeInsets.all(16),
-                      child: Card(
-                        elevation: 1,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        child: SizedBox(
-                          width: double.infinity,
-                          child: DataTable(
-                            headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
-                            columns: const [
-                              DataColumn(label: Text('Código', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Descripción', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Departamento', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Costo', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Precio Venta', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Existencia', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Acciones', style: TextStyle(fontWeight: FontWeight.bold))),
-                            ],
-                            rows: _productos.map((pd) {
-                              final p = pd.producto;
-                              return DataRow(
-                                cells: [
-                                  DataCell(Text(p.codigoBarras)),
-                                  DataCell(Text(p.descripcion, style: const TextStyle(fontWeight: FontWeight.w600))),
-                                  DataCell(Text(pd.nombreDepartamento)),
-                                  DataCell(Text('\$${p.precioCosto.toStringAsFixed(2)}')),
-                                  DataCell(Text('\$${p.precioVenta.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold))),
-                                  DataCell(Text(p.usaInventario ? p.existencia.toStringAsFixed(3) : 'N/A')),
-                                  DataCell(
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        IconButton(
-                                          icon: const Icon(Icons.edit_outlined, size: 18, color: AppColors.primary),
-                                          tooltip: 'Editar',
-                                          onPressed: () => widget.onEditar(p),
-                                        ),
-                                        IconButton(
-                                          icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.error),
-                                          tooltip: 'Dar de baja',
-                                          onPressed: () => _eliminar(p),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              );
-                            }).toList(),
+              ? const Center(child: Text('No hay productos que coincidan con la búsqueda.'))
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Card(
+                    elevation: 1,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: DataTable(
+                        headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
+                        columns: const [
+                          DataColumn(
+                            label: Text('Código', style: TextStyle(fontWeight: FontWeight.bold)),
                           ),
-                        ),
+                          DataColumn(
+                            label: Text('Descripción', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                          DataColumn(
+                            label: Text('Departamento', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                          DataColumn(
+                            label: Text('Costo', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                          DataColumn(
+                            label: Text('Precio Venta', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                          DataColumn(
+                            label: Text('Existencia', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                          DataColumn(
+                            label: Text('Acciones', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                        ],
+                        rows: _productos.map((pd) {
+                          final p = pd.producto;
+                          return DataRow(
+                            cells: [
+                              DataCell(Text(p.codigoBarras)),
+                              DataCell(Text(p.descripcion, style: const TextStyle(fontWeight: FontWeight.w600))),
+                              DataCell(Text(pd.nombreDepartamento)),
+                              DataCell(Text('\$${p.precioCosto.toStringAsFixed(2)}')),
+                              DataCell(Text('\$${p.precioVenta.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold))),
+                              DataCell(Text(p.usaInventario ? p.existencia.toStringAsFixed(3) : 'N/A')),
+                              DataCell(
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      icon: const Icon(Icons.edit_outlined, size: 18, color: AppColors.primary),
+                                      tooltip: 'Editar',
+                                      onPressed: () => widget.onEditar(p),
+                                    ),
+                                    IconButton(
+                                      icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.error),
+                                      tooltip: 'Dar de baja',
+                                      onPressed: () => _eliminar(p),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          );
+                        }).toList(),
                       ),
                     ),
+                  ),
+                ),
         ),
       ],
     );

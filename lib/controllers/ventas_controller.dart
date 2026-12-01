@@ -1,6 +1,11 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import '../models/cliente_db.dart';
 import '../models/producto.dart';
+import '../models/promocion.dart';
+import '../repositories/catalogos_repository.dart';
 
 /// Modelo de partida dentro de un ticket de venta en el POS.
 class ItemVenta {
@@ -14,6 +19,10 @@ class ItemVenta {
   double cantidad;
   final double existencia;
   final String tipoVenta; // 'Unidad' | 'Granel'
+  List<Promocion> promociones;
+  bool promocionesCargadas;
+  bool promocionesCargando;
+  String? promocionesError;
   bool forzarMayoreo;
 
   ItemVenta({
@@ -27,6 +36,10 @@ class ItemVenta {
     this.cantidad = 1.0,
     this.existencia = 100.0,
     this.tipoVenta = 'Unidad',
+    this.promociones = const [],
+    this.promocionesCargadas = true,
+    this.promocionesCargando = false,
+    this.promocionesError,
     this.forzarMayoreo = false,
   });
 
@@ -44,7 +57,56 @@ class ItemVenta {
     return precioVenta;
   }
 
-  double get importe => precioEfectivo * cantidad;
+  Promocion? get promocionAplicada {
+    Promocion? mejor;
+    var mayorDescuento = 0.0;
+    for (final promocion in promociones) {
+      final descuento = descuentoParaPromocion(promocion);
+      if (descuento > mayorDescuento) {
+        mejor = promocion;
+        mayorDescuento = descuento;
+      }
+    }
+    return mejor;
+  }
+
+  double descuentoParaPromocion(Promocion promocion) {
+    final subtotal = precioEfectivo * cantidad;
+    if (subtotal <= 0 || cantidad < promocion.cantidadMinima) return 0;
+
+    switch (promocion.tipoPromocion.toLowerCase()) {
+      case 'porcentaje':
+        return (subtotal * promocion.valorDescuento / 100)
+            .clamp(0.0, subtotal)
+            .toDouble();
+      case 'monto':
+        return promocion.valorDescuento.clamp(0.0, subtotal).toDouble();
+      case 'multiple':
+        final cantidadPaga = promocion.cantidadPaga;
+        if (promocion.cantidadMinima <= 0 ||
+            cantidadPaga == null ||
+            cantidadPaga < 0 ||
+            cantidadPaga >= promocion.cantidadMinima) {
+          return 0;
+        }
+        final paquetes = (cantidad / promocion.cantidadMinima).floorToDouble();
+        final unidadesGratis =
+            paquetes * (promocion.cantidadMinima - cantidadPaga);
+        return (precioEfectivo * unidadesGratis)
+            .clamp(0.0, subtotal)
+            .toDouble();
+      default:
+        return 0;
+    }
+  }
+
+  double get descuentoPromocional {
+    final promocion = promocionAplicada;
+    return promocion == null ? 0 : descuentoParaPromocion(promocion);
+  }
+
+  double get importe =>
+      math.max(0.0, precioEfectivo * cantidad - descuentoPromocional);
 
   ItemVenta copyWith({
     int? idProducto,
@@ -57,6 +119,10 @@ class ItemVenta {
     double? cantidad,
     double? existencia,
     String? tipoVenta,
+    List<Promocion>? promociones,
+    bool? promocionesCargadas,
+    bool? promocionesCargando,
+    String? promocionesError,
     bool? forzarMayoreo,
   }) {
     return ItemVenta(
@@ -70,6 +136,10 @@ class ItemVenta {
       cantidad: cantidad ?? this.cantidad,
       existencia: existencia ?? this.existencia,
       tipoVenta: tipoVenta ?? this.tipoVenta,
+      promociones: promociones ?? this.promociones,
+      promocionesCargadas: promocionesCargadas ?? this.promocionesCargadas,
+      promocionesCargando: promocionesCargando ?? this.promocionesCargando,
+      promocionesError: promocionesError ?? this.promocionesError,
       forzarMayoreo: forzarMayoreo ?? this.forzarMayoreo,
     );
   }
@@ -92,7 +162,8 @@ class TicketVenta {
   }) : items = items ?? [];
 
   double get total => items.fold(0.0, (acc, item) => acc + item.importe);
-  double get totalProductos => items.fold(0.0, (acc, item) => acc + item.cantidad);
+  double get totalProductos =>
+      items.fold(0.0, (acc, item) => acc + item.cantidad);
 }
 
 /// Controlador global persistente para el módulo de Ventas (fuera del árbol de la vista).
@@ -101,9 +172,7 @@ class VentasController extends ChangeNotifier {
   static VentasController? _instance;
   static VentasController get instance => _instance ??= VentasController();
 
-  final List<TicketVenta> _tickets = [
-    TicketVenta(id: '1', nombre: 'Ticket 1'),
-  ];
+  final List<TicketVenta> _tickets = [TicketVenta(id: '1', nombre: 'Ticket 1')];
   int _ticketActivoIndex = 0;
   int _contadorSiguienteTicket = 2;
 
@@ -163,33 +232,69 @@ class VentasController extends ChangeNotifier {
 
   /// Agrega un [Producto] de la base de datos al ticket activo.
   void agregarProducto(Producto p, {double cantidad = 1.0}) {
-    final existenteIndex = ticketActivo.items.indexWhere((it) => it.codigo == p.codigoBarras);
+    final ticket = ticketActivo;
+    final existenteIndex = ticket.items.indexWhere(
+      (it) => it.codigo == p.codigoBarras,
+    );
+    late final ItemVenta item;
     if (existenteIndex >= 0) {
-      ticketActivo.items[existenteIndex].cantidad += cantidad;
-      ticketActivo.filaSeleccionada = existenteIndex;
+      item = ticket.items[existenteIndex];
+      item.cantidad += cantidad;
+      ticket.filaSeleccionada = existenteIndex;
     } else {
-      ticketActivo.items.add(
-        ItemVenta(
-          idProducto: p.idProducto,
-          codigo: p.codigoBarras,
-          descripcion: p.descripcion,
-          precioVenta: p.precioVenta,
-          precioMayoreo: p.precioMayoreo,
-          cantidadMayoreo: p.cantidadMayoreo,
-          costoUnitario: p.precioCosto,
-          cantidad: cantidad,
-          existencia: p.existencia,
-          tipoVenta: p.tipoVenta,
-        ),
+      item = ItemVenta(
+        idProducto: p.idProducto,
+        codigo: p.codigoBarras,
+        descripcion: p.descripcion,
+        precioVenta: p.precioVenta,
+        precioMayoreo: p.precioMayoreo,
+        cantidadMayoreo: p.cantidadMayoreo,
+        costoUnitario: p.precioCosto,
+        cantidad: cantidad,
+        existencia: p.existencia,
+        tipoVenta: p.tipoVenta,
+        promocionesCargadas: false,
       );
-      ticketActivo.filaSeleccionada = ticketActivo.items.length - 1;
+      ticket.items.add(item);
+      ticket.filaSeleccionada = ticket.items.length - 1;
     }
     notifyListeners();
+    if (!item.promocionesCargadas && !item.promocionesCargando) {
+      item.promocionesCargando = true;
+      item.promocionesError = null;
+      notifyListeners();
+      unawaited(_cargarPromociones(ticket, item));
+    }
+  }
+
+  Future<void> _cargarPromociones(TicketVenta ticket, ItemVenta item) async {
+    try {
+      final promociones = await CatalogosRepository.instance
+          .obtenerPromocionesVigentes(item.idProducto!);
+      if (!_contieneItem(ticket, item)) return;
+      item.promociones = promociones;
+      item.promocionesCargadas = true;
+      item.promocionesError = null;
+    } catch (e) {
+      if (!_contieneItem(ticket, item)) return;
+      item.promocionesError = e.toString();
+    } finally {
+      if (_contieneItem(ticket, item)) {
+        item.promocionesCargando = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  bool _contieneItem(TicketVenta ticket, ItemVenta item) {
+    return _tickets.contains(ticket) && ticket.items.contains(item);
   }
 
   /// Agrega directamente un [ItemVenta] (ej. Artículo Común o escaneo manual).
   void agregarItem(ItemVenta item) {
-    final existenteIndex = ticketActivo.items.indexWhere((it) => it.codigo == item.codigo);
+    final existenteIndex = ticketActivo.items.indexWhere(
+      (it) => it.codigo == item.codigo,
+    );
     if (existenteIndex >= 0 && item.idProducto != null) {
       ticketActivo.items[existenteIndex].cantidad += item.cantidad;
       ticketActivo.filaSeleccionada = existenteIndex;
@@ -242,7 +347,10 @@ class VentasController extends ChangeNotifier {
   /// Navega la selección de filas con el teclado.
   void moverFila(int delta) {
     if (ticketActivo.items.isEmpty) return;
-    final nueva = (ticketActivo.filaSeleccionada + delta).clamp(0, ticketActivo.items.length - 1);
+    final nueva = (ticketActivo.filaSeleccionada + delta).clamp(
+      0,
+      ticketActivo.items.length - 1,
+    );
     if (nueva != ticketActivo.filaSeleccionada) {
       ticketActivo.filaSeleccionada = nueva;
       notifyListeners();

@@ -6,6 +6,7 @@ import '../controllers/ventas_controller.dart';
 import '../models/cliente_db.dart';
 import '../models/configuracion.dart';
 import '../models/producto.dart';
+import '../models/promocion.dart';
 import '../models/venta.dart';
 import '../models/venta_detalle.dart';
 import '../repositories/auth_repository.dart';
@@ -104,6 +105,126 @@ class _VentasViewState extends State<VentasView> {
   List<ItemVenta> get _items => _ticketActivo.items;
   double get _totalVenta => _ticketActivo.total;
   double get _totalProductos => _ticketActivo.totalProductos;
+
+  String _cantidadLegible(double cantidad) {
+    if (cantidad == cantidad.roundToDouble()) return cantidad.toInt().toString();
+    return cantidad.toStringAsFixed(3).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+  }
+
+  String _etiquetaDescuento(ItemVenta item) {
+    final promocion = item.promocionAplicada!;
+    final descuento = item.descuentoPromocional.toStringAsFixed(2);
+    switch (promocion.tipoPromocion.toLowerCase()) {
+      case 'porcentaje':
+        return '${promocion.valorDescuento.toStringAsFixed(0)}% (-\$$descuento)';
+      case 'monto':
+        return 'Monto (-\$$descuento)';
+      case 'multiple':
+        return '${_cantidadLegible(promocion.cantidadMinima)}x'
+            '${_cantidadLegible(promocion.cantidadPaga ?? 0)} (-\$$descuento)';
+      default:
+        return 'Descuento (-\$$descuento)';
+    }
+  }
+
+  String _requisitoPromocion(Promocion promocion) {
+    switch (promocion.tipoPromocion.toLowerCase()) {
+      case 'porcentaje':
+        return 'Compra mínima: ${_cantidadLegible(promocion.cantidadMinima)} unidades. \n'
+            'Descuento: ${promocion.valorDescuento.toStringAsFixed(2)}%.';
+      case 'monto':
+        return 'Compra mínima: ${_cantidadLegible(promocion.cantidadMinima)} unidades. '
+            'Descuento fijo de \$${promocion.valorDescuento.toStringAsFixed(2)}.';
+      case 'multiple':
+        return 'Compra ${_cantidadLegible(promocion.cantidadMinima)} y paga '
+            '${_cantidadLegible(promocion.cantidadPaga ?? 0)} por cada paquete.';
+      default:
+        return 'Compra mínima: ${_cantidadLegible(promocion.cantidadMinima)} unidades.';
+    }
+  }
+
+  void _mostrarVistaPreviaPromociones(ItemVenta item) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.discount, color: AppColors.ventasIcon),
+            const SizedBox(width: 16),
+            Expanded(child: Text('Promociones: ${item.descripcion}', maxLines: 2, overflow: TextOverflow.ellipsis)),
+          ],
+        ),
+        content: SizedBox(
+          width: 430,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (item.promocionesCargando)
+                  const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: CircularProgressIndicator(),
+                    ),
+                  )
+                else if (item.promocionesError != null)
+                  Text(
+                    'No se pudieron consultar las promociones: ${item.promocionesError}',
+                    style: const TextStyle(color: AppColors.error),
+                  )
+                else if (item.promociones.isEmpty)
+                  const Text('Este producto no tiene promociones vigentes.')
+                else
+                  ...item.promociones.map((promocion) {
+                    final descuento = item.descuentoParaPromocion(promocion);
+                    final aplicada = item.promocionAplicada?.idPromocion == promocion.idPromocion;
+                    final faltantes = (promocion.cantidadMinima - item.cantidad).clamp(0, double.infinity);
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(promocion.nombrePromocion, style: const TextStyle(fontWeight: FontWeight.bold)),
+                            const SizedBox(height: 4),
+                            Text('Tipo: ${promocion.tipoPromocion}'),
+                            Text(_requisitoPromocion(promocion)),
+                            const SizedBox(height: 6),
+                            Text(
+                              descuento > 0
+                                  ? 'Ahorro: \$${descuento.toStringAsFixed(2)}'
+                                  : faltantes > 0
+                                      ? 'Faltan ${_cantidadLegible(faltantes.toDouble())} unidades para aplicar.'
+                                      : 'La promoción no genera descuento con esta cantidad.',
+                              style: TextStyle(
+                                color: descuento > 0 ? Colors.green.shade800 : AppColors.textSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            if (aplicada)
+                              const Text(
+                                'Aplicada al ticket',
+                                style: TextStyle(color: AppColors.ventasIcon, fontWeight: FontWeight.bold),
+                              )
+                            else if (descuento > 0)
+                              const Text('No seleccionada: se aplica la promoción de mayor ahorro.'),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cerrar')),
+        ],
+      ),
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // Manejo del Lector y Entrada de Código
@@ -862,7 +983,7 @@ class _VentasViewState extends State<VentasView> {
                       return InkWell(
                         onTap: () => _controller.seleccionarFila(index),
                         child: Container(
-                          height: 38,
+                          height: item.promocionAplicada == null ? 38 : 48,
                           color: isSelected
                               ? const Color(0xFFE0F2FE)
                               : (index.isEven ? Colors.white : const Color(0xFFF9FAFB)),
@@ -898,6 +1019,22 @@ class _VentasViewState extends State<VentasView> {
                                           ),
                                           child: const Text('MAYOREO', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Color(0xFFB45309))),
                                         ),
+                                      SizedBox(width: 12),
+                                      if (item.promocionesCargadas && item.promociones.isNotEmpty)
+                                        IconButton(
+                                          tooltip: 'Ver promociones y requisitos',
+                                          onPressed: () => _mostrarVistaPreviaPromociones(item),
+                                          padding: EdgeInsets.zero,
+                                          visualDensity: VisualDensity.compact,
+                                          constraints: const BoxConstraints.tightFor(width: 28, height: 30),
+                                          iconSize: 16,
+                                          icon: Icon(
+                                            Icons.discount,
+                                            color: item.promocionAplicada != null
+                                                ? AppColors.ventasIcon
+                                                : AppColors.textSecondary,
+                                          ),
+                                        ),
                                     ],
                                   ),
                                 ),
@@ -907,14 +1044,27 @@ class _VentasViewState extends State<VentasView> {
                                 width: 120,
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(horizontal: 10),
-                                  child: Text(
-                                    '\$${item.precioEfectivo.toStringAsFixed(2)}',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: esMayoreo ? FontWeight.bold : FontWeight.normal,
-                                      color: esMayoreo ? const Color(0xFFB45309) : null,
-                                    ),
-                                    textAlign: TextAlign.right,
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        '\$${item.precioEfectivo.toStringAsFixed(2)}',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: esMayoreo ? FontWeight.bold : FontWeight.normal,
+                                          color: esMayoreo ? const Color(0xFFB45309) : null,
+                                        ),
+                                        textAlign: TextAlign.right,
+                                      ),
+                                      if (item.promocionAplicada != null)
+                                        Text(
+                                          _etiquetaDescuento(item),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontSize: 9, color: AppColors.error, fontWeight: FontWeight.w600),
+                                        ),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -2672,10 +2822,12 @@ class _DialogoCobroAvanzadoState extends State<_DialogoCobroAvanzado> {
       final idCorte = CortesCajaRepository.instance.idCorteActivo;
       final lineas = widget.items.map((i) => LineaVenta(
         idProducto: i.idProducto ?? 1,
+        idPromocion: i.promocionAplicada?.idPromocion,
         descripcionProducto: i.descripcion,
         cantidad: i.cantidad,
         precioUnitario: i.precioEfectivo,
         costoUnitario: i.costoUnitario,
+        descuento: i.descuentoPromocional,
       )).toList();
 
       final pagos = <PagoVentaInput>[];
