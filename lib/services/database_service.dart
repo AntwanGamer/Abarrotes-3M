@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:developer' as dev;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:postgres/postgres.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -21,7 +23,28 @@ class DatabaseService {
 
   /// Bandera global que indica si la app opera exclusivamente contra Supabase
   /// sin requerir base de datos PostgreSQL local instalada o activa.
+  ///
+  /// Se decide sólo en [init] y **no cambia durante la sesión**: los
+  /// repositorios la leen en cada llamada y cambiarla a mitad de una
+  /// operación es riesgoso (H12).
   bool isCloudOnlyMode = true;
+
+  /// Datos de conexión a PostgreSQL local (para volver a probarla en Modo Solo Nube).
+  Endpoint? _endpointLocal;
+
+  /// Pasa a `true` cuando, estando en Modo Solo Nube, PostgreSQL local vuelve a
+  /// responder. La app no cambia de modo: la pantalla pide reiniciar el programa (H12).
+  final ValueNotifier<bool> localDisponibleDeNuevo = ValueNotifier<bool>(false);
+
+  Timer? _vigilanteLocal;
+  bool _probandoLocal = false;
+  Future<bool> Function()? _probarLocal;
+
+  /// Intervalo con el que se vuelve a probar PostgreSQL local en Modo Solo Nube.
+  static const Duration intervaloVigilanciaLocal = Duration(seconds: 60);
+
+  /// Límite de cada prueba de conexión local (el mismo que en [init]).
+  static const Duration limiteConexionLocal = Duration(milliseconds: 1500);
 
   DatabaseService._();
 
@@ -117,9 +140,86 @@ class DatabaseService {
       _localPool = null;
       isCloudOnlyMode = true;
       dev.log('[DatabaseService] ☁️ PostgreSQL local no disponible tras timeout de 1.5s: $e. Activando Modo Solo Nube.');
+      _endpointLocal = Endpoint(
+        host: host,
+        port: port,
+        database: dbName,
+        username: user,
+        password: password,
+      );
+      iniciarVigilanciaLocal();
     }
 
     _initialized = true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Vigilancia de PostgreSQL local en Modo Solo Nube (H12)
+  // ---------------------------------------------------------------------------
+
+  /// Empieza a probar PostgreSQL local cada [intervalo] mientras la app esté en
+  /// Modo Solo Nube. [probar] permite sustituir la prueba real en pruebas.
+  void iniciarVigilanciaLocal({
+    Duration intervalo = intervaloVigilanciaLocal,
+    Future<bool> Function()? probar,
+  }) {
+    detenerVigilanciaLocal();
+    _probarLocal = probar ?? _probarConexionLocal;
+    _vigilanteLocal = Timer.periodic(intervalo, (_) => verificarLocalAhora());
+    dev.log('[DatabaseService] 👀 Vigilando PostgreSQL local cada ${intervalo.inSeconds} s.');
+  }
+
+  /// Detiene la vigilancia de PostgreSQL local.
+  void detenerVigilanciaLocal() {
+    _vigilanteLocal?.cancel();
+    _vigilanteLocal = null;
+  }
+
+  /// Indica si la vigilancia sigue activa.
+  bool get vigilandoLocal => _vigilanteLocal != null;
+
+  /// Ejecuta una prueba de conexión local. Si responde, avisa con
+  /// [localDisponibleDeNuevo] y detiene la vigilancia.
+  Future<void> verificarLocalAhora() async {
+    final probar = _probarLocal;
+    if (probar == null || _probandoLocal || localDisponibleDeNuevo.value) return;
+    _probandoLocal = true;
+    try {
+      if (await probar()) {
+        dev.log('[DatabaseService] ✅ PostgreSQL local responde de nuevo; se pedirá reiniciar.');
+        detenerVigilanciaLocal();
+        localDisponibleDeNuevo.value = true;
+      }
+    } catch (_) {
+      // Sigue sin responder; se reintenta en el siguiente intervalo.
+    } finally {
+      _probandoLocal = false;
+    }
+  }
+
+  /// `SELECT 1` contra PostgreSQL local con una conexión aparte, sin tocar el
+  /// pool en uso, con el mismo límite de 1.5 s del arranque.
+  Future<bool> _probarConexionLocal() async {
+    final endpoint = _endpointLocal;
+    if (endpoint == null) return false;
+    Connection? conn;
+    try {
+      conn = await Connection.open(
+        endpoint,
+        settings: const ConnectionSettings(
+          sslMode: SslMode.disable,
+          connectTimeout: limiteConexionLocal,
+        ),
+      ).timeout(limiteConexionLocal);
+      await conn.execute('SELECT 1').timeout(limiteConexionLocal);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      try {
+        await conn?.close();
+      } catch (_) {}
+    }
   }
 
   // ---------------------------------------------------------------------------

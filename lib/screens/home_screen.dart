@@ -6,6 +6,7 @@ import '../models/corte_caja.dart';
 import '../models/usuario_db.dart';
 import '../repositories/auth_repository.dart';
 import '../repositories/cortes_caja_repository.dart';
+import '../services/database_service.dart';
 import 'login_screen.dart';
 import 'productos_view.dart';
 import 'ventas_view.dart';
@@ -23,6 +24,10 @@ class HomeScreen extends StatefulWidget {
 
   const HomeScreen({super.key, this.usuario, this.userType});
 
+  /// Texto del aviso cuando PostgreSQL local vuelve a responder (H12).
+  static const String avisoReinicioLocal =
+      'La base de datos local ya está disponible. Cierre y vuelva a abrir el programa para regresar al modo local.';
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -38,6 +43,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // H13: abrir el primer módulo permitido en lugar de Ventas fijo.
     _moduloSeleccionado = _permisos.primerModulo ?? 'Ventas';
     HardwareKeyboard.instance.addHandler(_manejarTecladoGlobal);
+    DatabaseService.instance.localDisponibleDeNuevo.addListener(_avisarLocalDisponible);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _focusNode.requestFocus();
       _verificarTurnoInicial();
@@ -47,6 +53,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_manejarTecladoGlobal);
+    DatabaseService.instance.localDisponibleDeNuevo.removeListener(_avisarLocalDisponible);
     _focusNode.dispose();
     super.dispose();
   }
@@ -72,6 +79,68 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   PermisosVentanas get _permisos => _usuarioActivo.permisosVentanas;
+
+  void _avisarLocalDisponible() {
+    if (!mounted || !DatabaseService.instance.localDisponibleDeNuevo.value) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(HomeScreen.avisoReinicioLocal),
+        duration: Duration(seconds: 30),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  /// Indicador visible de Modo Solo Nube en el encabezado (H12).
+  Widget _buildIndicadorModoNube() {
+    final db = DatabaseService.instance;
+    if (!db.isCloudOnlyMode) return const SizedBox.shrink();
+    return ValueListenableBuilder<bool>(
+      valueListenable: db.localDisponibleDeNuevo,
+      builder: (context, disponible, _) {
+        final texto = disponible
+            ? 'Base local disponible: reinicie el programa'
+            : 'Trabajando sólo en la nube';
+        return Flexible(
+          child: Tooltip(
+            message: disponible
+                ? HomeScreen.avisoReinicioLocal
+                : 'PostgreSQL local no respondió al iniciar. Las ventas se guardan directo en la nube y no hay sincronización local.',
+            child: Container(
+              margin: const EdgeInsets.only(left: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: disponible ? Colors.green.shade700 : Colors.orange.shade800,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    disponible ? Icons.restart_alt_rounded : Icons.cloud_outlined,
+                    size: 14,
+                    color: Colors.white,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      texto,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   bool _puede(String modulo) => _permisos.puedeAbrirModulo(modulo);
 
@@ -339,6 +408,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
+          _buildIndicadorModoNube(),
           const Spacer(),
 
           if (CortesCajaRepository.instance.corteActivo != null) ...[

@@ -16,8 +16,8 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 | H02 | Resuelto | `0abbdf9` |
 | H14 | Resuelto | `70b271b` |
 | H13 | Resuelto | `ffca336` |
-| H06 | Resuelto | ver `git log --grep "fix(H06)"` |
-| H12 | Pendiente | |
+| H06 | Resuelto | `2f1cb21` |
+| H12 | Resuelto | ver `git log --grep "fix(H12)"` |
 | H15 | Pendiente | |
 | H16 | Pendiente | |
 | H03 | Pendiente (requiere confirmación antes de agregar dependencias nativas) | |
@@ -249,6 +249,28 @@ Referencia: `hallazgos_para_corregir.md`. Orden de trabajo: H07 → H08 → H10 
 - Cada caja debe tener un `TERMINAL_ID` distinto **en sus primeros 11 caracteres** (hoy la caja usa uno de 7).
 - Con un `TERMINAL_ID` de 11 caracteres el folio llega a 20; a partir del consecutivo 1 000 000 ya no cabría. Con el `TERMINAL_ID` actual cabe hasta el 9 999 999.
 - En Modo Solo Nube, si la caja tiene ventas locales todavía sin subir, el folio calculado en la nube puede repetir uno de ellos; esa venta local fallaría al subir por `UNIQUE`. Era igual con el cálculo anterior y se evita sincronizando antes de trabajar sólo en la nube.
+
+---
+
+## H12 — El modo local o nube sólo se decidía al arrancar
+
+**Archivos:** `lib/services/database_service.dart`, `lib/screens/home_screen.dart`.
+
+**Cambio (opción segura, sin cambiar de modo en caliente):**
+- `DatabaseService`:
+  - si `init()` cae en Modo Solo Nube, guarda los datos de conexión y llama a `iniciarVigilanciaLocal()`: cada **60 s** prueba `SELECT 1` contra PostgreSQL local con una **conexión aparte** (no toca ni reemplaza ningún pool) y el mismo límite de **1.5 s**;
+  - cuando la base local responde, pone `localDisponibleDeNuevo` (`ValueNotifier<bool>`) en `true` y detiene la vigilancia. Un error en la prueba sólo espera al siguiente intervalo;
+  - `isCloudOnlyMode` **no cambia** durante la sesión (quedó documentado en el campo);
+  - `detenerVigilanciaLocal()`, `vigilandoLocal` y `verificarLocalAhora()`; la prueba puede sustituirse con el parámetro `probar` (para pruebas sin base de datos).
+- `HomeScreen`:
+  - en Modo Solo Nube muestra junto a "PUNTO DE VENTA" el indicador naranja **"Trabajando sólo en la nube"** (con explicación en el tooltip); el texto se recorta con puntos suspensivos si falta espacio;
+  - cuando `localDisponibleDeNuevo` pasa a `true`, el indicador cambia a verde **"Base local disponible: reinicie el programa"** y aparece un aviso de 30 s: "La base de datos local ya está disponible. Cierre y vuelva a abrir el programa para regresar al modo local." (`HomeScreen.avisoReinicioLocal`).
+
+**Pruebas nuevas:** `test/modo_nube_vigilancia_test.dart` (4 casos): sigue probando mientras no responde, al responder avisa y se detiene sin cambiar `isCloudOnlyMode`, un error no detiene la vigilancia, y el indicador y el aviso aparecen en `HomeScreen`.
+
+**Verificación:** `flutter analyze` sin errores (51 avisos, sin cambios); `flutter test`: 82 pasan, los mismos 6 fallos previos.
+
+**Prueba manual sugerida:** detener el servicio de PostgreSQL, abrir el programa (debe verse "Trabajando sólo en la nube"), volver a iniciar PostgreSQL y esperar menos de dos minutos al aviso de reinicio.
 
 ---
 
