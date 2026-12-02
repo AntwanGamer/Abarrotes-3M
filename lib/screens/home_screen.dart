@@ -63,6 +63,11 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _manejarTecladoGlobal(KeyEvent event) {
     if (event is! KeyDownEvent) return false;
 
+    // Con un diálogo abierto (Cobrar, buscar producto, etc.) los atajos de la
+    // barra (F1–F4) no deben cambiar de módulo en segundo plano: el diálogo
+    // usa esas teclas (en Cobrar, F1 = cobrar e imprimir y F2 = sin imprimir).
+    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return false;
+
     // Atajos globales F1-F4 funcionan desde cualquier módulo permitido
     if (event.logicalKey == LogicalKeyboardKey.f1) {
       _irAModulo('Ventas');

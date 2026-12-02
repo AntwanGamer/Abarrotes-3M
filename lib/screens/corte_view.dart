@@ -15,23 +15,58 @@ import '../models/helpers.dart';
 /// Totales calculados en tiempo real desde PostgreSQL para el corte activo.
 class _ResumenCorte {
   final double ventasTotales;
+
+  /// Efectivo neto (monto - cambio) de ventas **completadas**.
   final double ventasEfectivo;
+
+  /// Efectivo de ventas del turno que después se cancelaron con devolución.
+  final double devolucionesEfectivo;
   final double abonosEfectivo;
   final double gananciaTotal;
   final int numeroVentas;
   final Map<String, double> ventasPorMetodo;
   final List<Map<String, dynamic>> ventasPorDepartamento;
 
+  /// `{'nombre', 'ganancia'}` por departamento; su suma es [gananciaTotal].
+  final List<Map<String, dynamic>> gananciaPorDepartamento;
+
   const _ResumenCorte({
     this.ventasTotales = 0,
     this.ventasEfectivo = 0,
+    this.devolucionesEfectivo = 0,
     this.abonosEfectivo = 0,
     this.gananciaTotal = 0,
     this.numeroVentas = 0,
     this.ventasPorMetodo = const {},
     this.ventasPorDepartamento = const [],
+    this.gananciaPorDepartamento = const [],
   });
 }
+
+/// Etiqueta de las ventas cuyo producto no tiene departamento.
+const String etiquetaSinDepartamento = '- Sin Departamento -';
+
+/// Dinero en Caja del corte de cajero (estilo eleventa):
+/// fondo + ventas en efectivo + abonos + entradas − salidas − devoluciones.
+/// [ventasEfectivo] es el efectivo de **todas** las ventas del turno, incluidas
+/// las que luego se cancelaron; esas se restan en [devolucionesEfectivo].
+double totalDineroEnCaja({
+  required double fondo,
+  required double ventasEfectivo,
+  required double abonosEfectivo,
+  required double entradas,
+  required double salidas,
+  required double devolucionesEfectivo,
+}) =>
+    fondo + ventasEfectivo + abonosEfectivo + entradas - salidas - devolucionesEfectivo;
+
+/// Redondea a centavos.
+double _centavos(double v) => double.parse(v.toStringAsFixed(2));
+
+/// Ganancia total = suma de la ganancia (ya en centavos) de cada departamento,
+/// para que el indicador "Ganancia" coincida exactamente con el desglose.
+double sumaGananciaDepartamentos(List<Map<String, dynamic>> deptos) =>
+    _centavos(deptos.fold(0.0, (a, d) => a + ((d['ganancia'] as num?)?.toDouble() ?? 0.0)));
 
 // ─────────────────────────────── REPOSITORIO ──────────────────────────────
 
@@ -64,8 +99,8 @@ class _CorteResumenDB {
 
       final numVentas = ventasList.length;
       double totalVentas = 0.0;
-      double ganancia = 0.0;
       final Map<String, double> deptosMap = {};
+      final Map<String, double> gananciaMap = {};
 
       for (final v in ventasList) {
         totalVentas += parseDecimal(v['total']);
@@ -75,9 +110,8 @@ class _CorteResumenDB {
             final imp = parseDecimal(d['importe']);
             final cant = parseDecimal(d['cantidad']);
             final costo = parseDecimal(d['costo_unitario']);
-            ganancia += (imp - (cant * costo));
 
-            String deptoNom = 'Sin Departamento';
+            String deptoNom = etiquetaSinDepartamento;
             final prod = d['tbl_productos'];
             if (prod is Map) {
               final dept = prod['tbl_departamentos'];
@@ -86,6 +120,7 @@ class _CorteResumenDB {
               }
             }
             deptosMap[deptoNom] = (deptosMap[deptoNom] ?? 0.0) + imp;
+            gananciaMap[deptoNom] = (gananciaMap[deptoNom] ?? 0.0) + (imp - (cant * costo));
           }
         }
       }
@@ -106,9 +141,34 @@ class _CorteResumenDB {
           final fpNombre = (fp is Map ? fp['nombre_forma_pago'] : null)?.toString() ?? 'Efectivo';
           final monto = parseDecimal(p['monto']);
           final cambio = parseDecimal(p['cambio']);
-          metodosMap[fpNombre] = (metodosMap[fpNombre] ?? 0.0) + monto;
+          // Lo cobrado por forma de pago es monto - cambio (no lo recibido).
+          metodosMap[fpNombre] = (metodosMap[fpNombre] ?? 0.0) + (monto - cambio);
           if (fpNombre.toLowerCase().contains('efectivo')) {
             efVentas += (monto - cambio);
+          }
+        }
+      }
+
+      // 2b. Devoluciones en efectivo (ventas del turno canceladas)
+      double devoluciones = 0.0;
+      if (!esDia) {
+        final canceladas = await _db.supabase
+            .from('tbl_ventas')
+            .select('id_venta')
+            .eq('estatus_venta', 'Cancelada')
+            .eq('id_corte', idCorte);
+        final idsCanceladas = (canceladas as List).map((v) => v['id_venta']).toList();
+        if (idsCanceladas.isNotEmpty) {
+          final pagosCanc = await _db.supabase
+              .from('tbl_pagos_venta')
+              .select('monto, cambio, tbl_formas_pago(nombre_forma_pago)')
+              .inFilter('id_venta', idsCanceladas);
+          for (final p in pagosCanc) {
+            final fp = p['tbl_formas_pago'];
+            final fpNombre = (fp is Map ? fp['nombre_forma_pago'] : null)?.toString() ?? '';
+            if (fpNombre.toLowerCase().contains('efectivo')) {
+              devoluciones += (parseDecimal(p['monto']) - parseDecimal(p['cambio']));
+            }
           }
         }
       }
@@ -139,15 +199,21 @@ class _CorteResumenDB {
           .map((e) => {'nombre': e.key, 'subtotal': e.value})
           .toList()
         ..sort((a, b) => (b['subtotal'] as double).compareTo(a['subtotal'] as double));
+      final ganancias = gananciaMap.entries
+          .map((e) => {'nombre': e.key, 'ganancia': _centavos(e.value)})
+          .toList()
+        ..sort((a, b) => (b['ganancia'] as double).compareTo(a['ganancia'] as double));
 
       return _ResumenCorte(
         ventasTotales: totalVentas,
         ventasEfectivo: efVentas,
+        devolucionesEfectivo: devoluciones,
         abonosEfectivo: efAbonos,
-        gananciaTotal: ganancia,
+        gananciaTotal: sumaGananciaDepartamentos(ganancias),
         numeroVentas: numVentas,
         ventasPorMetodo: metodosMap,
         ventasPorDepartamento: deptos,
+        gananciaPorDepartamento: ganancias,
       );
     }
 
@@ -155,21 +221,19 @@ class _CorteResumenDB {
         esDia ? "DATE(v.fecha_venta) = CURRENT_DATE" : "v.id_corte = @idCorte";
     final params = esDia ? const <String, dynamic>{} : {'idCorte': idCorte};
 
-    // 1. Totales ventas
+    // 1. Número de ventas y total. Sin JOIN al detalle: con el JOIN cada venta
+    //    se contaba y sumaba una vez por partida.
     final resVentas = await _db.query('''
       SELECT
         COUNT(*) AS num_ventas,
-        COALESCE(SUM(v.total), 0)   AS total_ventas,
-        COALESCE(SUM(dv.importe - dv.cantidad * dv.costo_unitario), 0) AS ganancia
+        COALESCE(SUM(v.total), 0) AS total_ventas
       FROM tbl_ventas v
-      LEFT JOIN tbl_detalle_ventas dv ON dv.id_venta = v.id_venta
       WHERE $whereCorte
         AND v.estatus_venta::text = 'Completada'
     ''', params: params);
 
     final rowV = resVentas.isNotEmpty ? resVentas.first.toColumnMap() : {};
     final totalVentas = parseDecimal(rowV['total_ventas']);
-    final ganancia = parseDecimal(rowV['ganancia']);
     final numVentas = parseIntSafe(rowV['num_ventas']);
 
     // 2. Ventas en efectivo
@@ -186,6 +250,21 @@ class _CorteResumenDB {
       resEfectivo.isNotEmpty ? resEfectivo.first.toColumnMap()['efe'] : null,
     );
 
+    // 2b. Devoluciones en efectivo: ventas del turno que se cancelaron.
+    double devoluciones = 0.0;
+    if (!esDia) {
+      final resDev = await _db.query('''
+        SELECT COALESCE(SUM(pv.monto - COALESCE(pv.cambio,0)), 0) AS dev
+        FROM tbl_pagos_venta pv
+        JOIN tbl_ventas v ON pv.id_venta = v.id_venta
+        JOIN tbl_formas_pago fp ON pv.id_forma_pago = fp.id_forma_pago
+        WHERE v.id_corte = @idCorte
+          AND LOWER(fp.nombre_forma_pago) LIKE '%efectivo%'
+          AND v.estatus_venta::text = 'Cancelada'
+      ''', params: params);
+      devoluciones = parseDecimal(resDev.isNotEmpty ? resDev.first.toColumnMap()['dev'] : null);
+    }
+
     // 3. Abonos en efectivo
     final resAbonos = await _db.query('''
       SELECT COALESCE(SUM(a.monto), 0) AS abo
@@ -200,7 +279,7 @@ class _CorteResumenDB {
 
     // 4. Desglose por forma de pago
     final resPago = await _db.query('''
-      SELECT fp.nombre_forma_pago, COALESCE(SUM(pv.monto), 0) AS subtotal
+      SELECT fp.nombre_forma_pago, COALESCE(SUM(pv.monto - COALESCE(pv.cambio,0)), 0) AS subtotal
       FROM tbl_pagos_venta pv
       JOIN tbl_formas_pago fp ON pv.id_forma_pago = fp.id_forma_pago
       JOIN tbl_ventas v ON pv.id_venta = v.id_venta
@@ -216,10 +295,12 @@ class _CorteResumenDB {
           parseDecimal(m['subtotal']);
     }
 
-    // 5. Ventas por departamento
+    // 5. Ventas y ganancia por departamento (la ganancia total es la suma de
+    //    éstas, para que el indicador coincida con el desglose).
     final resDept = await _db.query('''
-      SELECT COALESCE(d.nombre_departamento, 'Sin Departamento') AS depto,
-             COALESCE(SUM(dv.importe), 0) AS subtotal
+      SELECT COALESCE(d.nombre_departamento, '$etiquetaSinDepartamento') AS depto,
+             COALESCE(SUM(dv.importe), 0) AS subtotal,
+             ROUND(COALESCE(SUM(dv.importe - dv.cantidad * dv.costo_unitario), 0), 2) AS ganancia
       FROM tbl_detalle_ventas dv
       JOIN tbl_ventas v ON dv.id_venta = v.id_venta
       LEFT JOIN tbl_productos p ON dv.id_producto = p.id_producto
@@ -233,20 +314,27 @@ class _CorteResumenDB {
         .map((r) {
           final m = r.toColumnMap();
           return {
-            'nombre': parsePgString(m['depto'], defaultValue: 'Sin Departamento'),
+            'nombre': parsePgString(m['depto'], defaultValue: etiquetaSinDepartamento),
             'subtotal': parseDecimal(m['subtotal']),
+            'ganancia': _centavos(parseDecimal(m['ganancia'])),
           };
         })
         .toList();
+    final ganancias = deptos
+        .map((d) => {'nombre': d['nombre'], 'ganancia': d['ganancia']})
+        .toList()
+      ..sort((a, b) => (b['ganancia'] as double).compareTo(a['ganancia'] as double));
 
     return _ResumenCorte(
       ventasTotales: totalVentas,
       ventasEfectivo: efVentas,
+      devolucionesEfectivo: devoluciones,
       abonosEfectivo: efAbonos,
-      gananciaTotal: ganancia,
+      gananciaTotal: sumaGananciaDepartamentos(ganancias),
       numeroVentas: numVentas,
       ventasPorMetodo: metodosMap,
       ventasPorDepartamento: deptos,
+      gananciaPorDepartamento: ganancias,
     );
   }
 
@@ -328,13 +416,15 @@ class _CorteViewState extends State<CorteView> {
       final corte = await CortesCajaRepository.instance.continuarCorteAbierto();
       _corteActivo = corte;
 
-      if (corte != null) {
+      // El corte de cajero necesita el turno abierto; el del día consolida
+      // todos los turnos de hoy y se puede consultar aunque no haya turno.
+      if (corte != null || _tipoCorte == 'dia') {
         final resumen = await _repo.obtenerResumen(
-          idCorte: corte.idCorte,
+          idCorte: corte?.idCorte ?? 0,
           esDia: _tipoCorte == 'dia',
         );
         final movs = await _repo.obtenerMovimientos(
-          idCorte: corte.idCorte,
+          idCorte: corte?.idCorte ?? 0,
           esDia: _tipoCorte == 'dia',
         );
         if (mounted) {
@@ -363,149 +453,6 @@ class _CorteViewState extends State<CorteView> {
       '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
 
   // ── acciones ──
-  void _mostrarDialogoMovimiento(String tipo) {
-    if (_corteActivo == null) {
-      _mostrarMensaje('No hay un corte de caja abierto.');
-      return;
-    }
-    final montoCtrl = TextEditingController();
-    final motivoCtrl = TextEditingController();
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: Row(
-          children: [
-            Icon(
-              tipo == 'Entrada'
-                  ? Icons.arrow_circle_down_rounded
-                  : Icons.arrow_circle_up_rounded,
-              color: tipo == 'Entrada' ? AppColors.success : AppColors.error,
-            ),
-            const SizedBox(width: 8),
-            Text('Registrar $tipo de Efectivo'),
-          ],
-        ),
-        content: SizedBox(
-          width: 360,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: montoCtrl,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Cantidad',
-                  prefixText: '\$ ',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: motivoCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Motivo / Concepto',
-                  hintText: 'Ej. Pago a proveedor, cambio, etc.',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor:
-                  tipo == 'Entrada' ? AppColors.success : AppColors.error,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () async {
-              final monto =
-                  double.tryParse(montoCtrl.text.replaceAll(',', '')) ?? 0.0;
-              final motivo = motivoCtrl.text.trim();
-              if (monto <= 0) return;
-
-              Navigator.pop(ctx);
-              try {
-                // Obtener id usuario activo (desde corte activo)
-                final idUsuario = _corteActivo!.idUsuario;
-                await CortesCajaRepository.instance.registrarMovimientoCaja(
-                  idUsuario: idUsuario,
-                  tipoMovimiento: tipo,
-                  monto: monto,
-                  concepto:
-                      motivo.isNotEmpty ? motivo : 'Sin motivo especificado',
-                );
-                _mostrarMensaje(
-                    '$tipo de ${_fm(monto)} registrada correctamente');
-                _cargarDatos();
-              } catch (e) {
-                _mostrarMensaje('Error: $e');
-              }
-            },
-            child: const Text('Aceptar'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _mostrarDialogoFondoCaja() {
-    final c = _corteActivo;
-    if (c == null) return;
-    final fondoCtrl =
-        TextEditingController(text: c.fondoInicial.toStringAsFixed(2));
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: const Row(
-          children: [
-            Icon(Icons.account_balance_wallet_outlined,
-                color: AppColors.corteIcon),
-            SizedBox(width: 8),
-            Text('Fondo Inicial de Caja'),
-          ],
-        ),
-        content: SizedBox(
-          width: 340,
-          child: TextField(
-            controller: fondoCtrl,
-            keyboardType:
-                const TextInputType.numberWithOptions(decimal: true),
-            autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'Monto de fondo de caja',
-              prefixText: '\$ ',
-              border: OutlineInputBorder(),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              _mostrarMensaje(
-                  'El fondo inicial se configura al abrir un corte nuevo.');
-            },
-            child: const Text('Entendido'),
-          ),
-        ],
-      ),
-    );
-  }
-
   void _mostrarDialogoCerrarTurno() {
     final c = _corteActivo;
     if (c == null) {
@@ -660,6 +607,15 @@ class _CorteViewState extends State<CorteView> {
 
   void _mostrarVistaPreviaImpresion() {
     final c = _corteActivo;
+    final esCajero = _tipoCorte == 'cajero' && c != null;
+    final entradas = _movimientos
+        .where((m) => m.tipoMovimiento == 'Entrada')
+        .fold(0.0, (a, m) => a + m.monto);
+    final salidas = _movimientos
+        .where((m) => m.tipoMovimiento == 'Salida')
+        .fold(0.0, (a, m) => a + m.monto);
+    final ventasEfectivoBrutas =
+        _resumen.ventasEfectivo + _resumen.devolucionesEfectivo;
     final horaActual = TimeOfDay.now().format(context);
     final fechaActual = _fmFecha(DateTime.now());
 
@@ -701,31 +657,42 @@ class _CorteViewState extends State<CorteView> {
                   Text(
                       'Tipo: ${_tipoCorte == 'cajero' ? 'CORTE DE CAJERO' : 'CORTE DEL DÍA'}'),
                   Text('Fecha: $fechaActual  Hora: $horaActual'),
-                  if (c != null) ...[
+                  if (esCajero) ...[
                     Text(
                         'Apertura: ${_fmFecha(c.fechaApertura)}  Cajero: ${c.nombreUsuario ?? ''}'),
                     Text('Corte #${c.idCorte}'),
                   ],
                   const Divider(height: 20),
-                  _buildFilaTicket(
-                      'Fondo Inicial:', _fm(c?.fondoInicial ?? 0)),
                   _buildFilaTicket('Ventas Totales:',
                       _fm(_resumen.ventasTotales)),
-                  _buildFilaTicket(
-                      'Ventas en Efectivo:', _fm(_resumen.ventasEfectivo)),
+                  if (esCajero) ...[
+                    _buildFilaTicket(
+                        'Fondo Inicial:', _fm(c.fondoInicial)),
+                    _buildFilaTicket(
+                        'Ventas en Efectivo:', _fm(ventasEfectivoBrutas)),
+                  ],
                   _buildFilaTicket('Abonos en Efectivo:',
                       _fm(_resumen.abonosEfectivo)),
                   _buildFilaTicket(
-                      'Entradas de Efectivo:',
-                      '+ ${_fm(_movimientos.where((m) => m.tipoMovimiento == 'Entrada').fold(0.0, (a, m) => a + m.monto))}'),
+                      'Entradas de Efectivo:', '+ ${_fm(entradas)}'),
                   _buildFilaTicket(
-                      'Salidas de Efectivo:',
-                      '- ${_fm(_movimientos.where((m) => m.tipoMovimiento == 'Salida').fold(0.0, (a, m) => a + m.monto))}'),
+                      'Salidas de Efectivo:', '- ${_fm(salidas)}'),
+                  if (esCajero)
+                    _buildFilaTicket('Devoluciones en Efectivo:',
+                        '- ${_fm(_resumen.devolucionesEfectivo)}'),
                   const Divider(height: 20),
-                  _buildFilaTicket(
-                      'TOTAL EN CAJA:',
-                      _fm(c?.efectivoEsperado ?? 0),
-                      esTotal: true),
+                  if (esCajero)
+                    _buildFilaTicket(
+                        'TOTAL EN CAJA:',
+                        _fm(totalDineroEnCaja(
+                          fondo: c.fondoInicial,
+                          ventasEfectivo: ventasEfectivoBrutas,
+                          abonosEfectivo: _resumen.abonosEfectivo,
+                          entradas: entradas,
+                          salidas: salidas,
+                          devolucionesEfectivo: _resumen.devolucionesEfectivo,
+                        )),
+                        esTotal: true),
                   _buildFilaTicket(
                       'GANANCIA:', _fm(_resumen.gananciaTotal)),
                   const SizedBox(height: 12),
@@ -809,7 +776,7 @@ class _CorteViewState extends State<CorteView> {
                   child: CircularProgressIndicator(color: AppColors.corteIcon))
               : _error != null
                   ? _buildError()
-                  : _corteActivo == null
+                  : _corteActivo == null && _tipoCorte == 'cajero'
                       ? _buildSinCorte()
                       : _buildContenido(),
         ),
@@ -1068,13 +1035,14 @@ class _CorteViewState extends State<CorteView> {
 
   // ── ENCABEZADO ──
   Widget _buildEncabezadoCorte() {
-    final c = _corteActivo!;
-    final String titulo = _tipoCorte == 'cajero'
+    final c = _corteActivo;
+    final esCajero = _tipoCorte == 'cajero' && c != null;
+    final String titulo = esCajero
         ? 'Corte de Cajero — Turno #${c.idCorte}'
         : 'Corte del Día (${_fmFecha(DateTime.now())})';
-    final String subtitulo = _tipoCorte == 'cajero'
+    final String subtitulo = esCajero
         ? 'Apertura: ${_fmFecha(c.fechaApertura)} · Cajero: ${c.nombreUsuario ?? 'N/A'}'
-        : 'Todas las ventas del día actual';
+        : 'Todos los turnos y ventas del día actual';
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1109,6 +1077,8 @@ class _CorteViewState extends State<CorteView> {
                 horizontal: 14, vertical: 8),
           ),
         ),
+        // Cerrar turno sólo aplica al corte de cajero.
+        if (esCajero) ...[
         const SizedBox(width: 10),
         OutlinedButton.icon(
           onPressed: _mostrarDialogoCerrarTurno,
@@ -1126,19 +1096,24 @@ class _CorteViewState extends State<CorteView> {
                 horizontal: 14, vertical: 8),
           ),
         ),
+        ],
       ],
     );
   }
 
   // ── COLUMNA IZQUIERDA ──
   Widget _buildColumnaIzquierda() {
-    final c = _corteActivo!;
+    final c = _corteActivo;
+    final esCajero = _tipoCorte == 'cajero' && c != null;
     final totalEntradas = _movimientos
         .where((m) => m.tipoMovimiento == 'Entrada')
         .fold(0.0, (a, m) => a + m.monto);
     final totalSalidas = _movimientos
         .where((m) => m.tipoMovimiento == 'Salida')
         .fold(0.0, (a, m) => a + m.monto);
+    // Efectivo de todas las ventas del turno (las canceladas se restan aparte).
+    final ventasEfectivoBrutas =
+        _resumen.ventasEfectivo + _resumen.devolucionesEfectivo;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1149,98 +1124,66 @@ class _CorteViewState extends State<CorteView> {
           valor: _fm(_resumen.ventasTotales),
           colorValor: const Color(0xFF0284C7),
         ),
-        const SizedBox(height: 20),
-        _buildSeccionTitulo(Icons.calculate_outlined, 'Dinero en Caja'),
-        const SizedBox(height: 10),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
-          child: Column(
-            children: [
-              _buildFilaDinero('Fondo de caja', _fm(c.fondoInicial),
-                  onEditar: _mostrarDialogoFondoCaja),
-              _buildFilaDinero('Ventas en Efectivo',
-                  '+ ${_fm(_resumen.ventasEfectivo)}',
-                  colorValor: AppColors.success),
-              _buildFilaDinero('Abonos en efectivo',
-                  '+ ${_fm(_resumen.abonosEfectivo)}',
-                  colorValor: AppColors.success),
-              _buildFilaDinero(
-                  'Entradas', '+ ${_fm(totalEntradas)}',
-                  colorValor: AppColors.success),
-              _buildFilaDinero(
-                  'Salidas', '- ${_fm(totalSalidas)}',
-                  colorValor: AppColors.error),
-              const Divider(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Total en Caja:',
-                      style: TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 13)),
-                  Text(
-                    _fm(c.efectivoEsperado),
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                        color: Color(0xFF1E293B)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () =>
-                          _mostrarDialogoMovimiento('Entrada'),
-                      icon:
-                          const Icon(Icons.add_rounded, size: 14),
-                      label: const Text('Entrada',
-                          style: TextStyle(fontSize: 11)),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.success,
-                        side: const BorderSide(
-                            color: Color(0xFFCBD5E1)),
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 4),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(6)),
-                      ),
+
+        // Dinero en Caja: sólo en el corte de cajero y sólo de lectura. Se
+        // calcula con los movimientos del turno; no se edita desde aquí.
+        if (esCajero) ...[
+          const SizedBox(height: 20),
+          _buildSeccionTitulo(Icons.calculate_outlined, 'Dinero en Caja'),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Column(
+              children: [
+                _buildFilaDinero('Fondo de caja', _fm(c.fondoInicial)),
+                _buildFilaDinero('Ventas en Efectivo',
+                    '+ ${_fm(ventasEfectivoBrutas)}',
+                    colorValor: AppColors.success),
+                _buildFilaDinero('Abonos en efectivo',
+                    '+ ${_fm(_resumen.abonosEfectivo)}',
+                    colorValor: AppColors.success),
+                _buildFilaDinero('Entradas', '+ ${_fm(totalEntradas)}',
+                    colorValor: AppColors.success),
+                _buildFilaDinero('Salidas', '- ${_fm(totalSalidas)}',
+                    colorValor: AppColors.error),
+                _buildFilaDinero('Devoluciones en efectivo',
+                    '- ${_fm(_resumen.devolucionesEfectivo)}',
+                    colorValor: AppColors.error),
+                const Divider(height: 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Total en Caja:',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 13)),
+                    Text(
+                      _fm(totalDineroEnCaja(
+                        fondo: c.fondoInicial,
+                        ventasEfectivo: ventasEfectivoBrutas,
+                        abonosEfectivo: _resumen.abonosEfectivo,
+                        entradas: totalEntradas,
+                        salidas: totalSalidas,
+                        devolucionesEfectivo: _resumen.devolucionesEfectivo,
+                      )),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                          color: Color(0xFF1E293B)),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () =>
-                          _mostrarDialogoMovimiento('Salida'),
-                      icon: const Icon(Icons.remove_rounded,
-                          size: 14),
-                      label: const Text('Salida',
-                          style: TextStyle(fontSize: 11)),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.error,
-                        side: const BorderSide(
-                            color: Color(0xFFCBD5E1)),
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 4),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(6)),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
+        ],
         const SizedBox(height: 20),
 
-        // Movimientos de efectivo
+        // Entradas de efectivo (sólo informativo)
         _buildSeccionTitulo(
             Icons.arrow_downward_rounded, 'Entradas de efectivo'),
         const SizedBox(height: 8),
@@ -1263,6 +1206,20 @@ class _CorteViewState extends State<CorteView> {
                 '- No se registró ninguna venta -')
             : _buildListaDepartamentos(
                 _resumen.ventasPorDepartamento),
+
+        // Ganancia por Departamento (corte del día)
+        if (!esCajero) ...[
+          const SizedBox(height: 20),
+          _buildSeccionTitulo(
+              Icons.trending_up_rounded, 'Ganancia por Departamento'),
+          const SizedBox(height: 8),
+          _resumen.gananciaPorDepartamento.isEmpty
+              ? _buildCajaInformativa(
+                  '- No se registró ninguna venta -')
+              : _buildListaDepartamentos(
+                  _resumen.gananciaPorDepartamento,
+                  clave: 'ganancia'),
+        ],
       ],
     );
   }
@@ -1413,32 +1370,15 @@ class _CorteViewState extends State<CorteView> {
     String label,
     String valor, {
     Color? colorValor,
-    VoidCallback? onEditar,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              Text(label,
-                  style: const TextStyle(
-                      fontSize: 12.5, color: Color(0xFF475569))),
-              if (onEditar != null) ...[
-                const SizedBox(width: 6),
-                InkWell(
-                  onTap: onEditar,
-                  borderRadius: BorderRadius.circular(4),
-                  child: const Padding(
-                    padding: EdgeInsets.all(2),
-                    child: Icon(Icons.edit_outlined,
-                        size: 13, color: Colors.blue),
-                  ),
-                ),
-              ],
-            ],
-          ),
+          Text(label,
+              style: const TextStyle(
+                  fontSize: 12.5, color: Color(0xFF475569))),
           Text(valor,
               style: TextStyle(
                   fontSize: 12.5,
@@ -1528,7 +1468,7 @@ class _CorteViewState extends State<CorteView> {
   }
 
   Widget _buildListaDepartamentos(
-      List<Map<String, dynamic>> deptos) {
+      List<Map<String, dynamic>> deptos, {String clave = 'subtotal'}) {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -1548,10 +1488,10 @@ class _CorteViewState extends State<CorteView> {
                 Expanded(
                     child: Text(
                         d['nombre']?.toString() ??
-                            'Sin Departamento',
+                            etiquetaSinDepartamento,
                         style: const TextStyle(fontSize: 12))),
                 Text(
-                    _fm((d['subtotal'] as double?) ?? 0.0),
+                    _fm((d[clave] as double?) ?? 0.0),
                     style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,

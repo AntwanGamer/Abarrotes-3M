@@ -2912,7 +2912,9 @@ class _DialogoCobroAvanzadoState extends State<_DialogoCobroAvanzado> {
   }
 
   // ─── Acción Cobrar ──────────────────────────────────────────────────────────
-  Future<bool?> _confirmarCobro({required bool imprimir}) async {
+  /// [imprimir]: `true` (F1) siempre imprime, `false` (F2) nunca imprime y
+  /// `null` (Enter) sigue la opción "Imprimir ticket" de Configuración.
+  Future<bool?> _confirmarCobro({bool? imprimir}) async {
     if (!_puedeConfirmar) {
       setState(() => _errorMsg = _mensajeError());
       return null;
@@ -2968,7 +2970,7 @@ class _DialogoCobroAvanzadoState extends State<_DialogoCobroAvanzado> {
         esCredito: esCredito,
       );
 
-      final bool debeImprimir = imprimir || (_configuracion?.imprimirTicket ?? true);
+      final bool debeImprimir = imprimir ?? (_configuracion?.imprimirTicket ?? true);
       final bool huboEfectivo = _metodo == 'Efectivo' || _metodo == 'Mixto';
       if (mounted) {
         Navigator.pop(context, {'exito': true, 'imprimir': debeImprimir, 'efectivo': huboEfectivo});
@@ -3028,9 +3030,10 @@ class _DialogoCobroAvanzadoState extends State<_DialogoCobroAvanzado> {
       return KeyEventResult.handled;
     }
 
-    // Enter → confirmar cobro (si no está en buscador de crédito)
+    // Enter → confirmar cobro (si no está en buscador de crédito); imprime
+    // según la opción "Imprimir ticket" de Configuración.
     if (key == LogicalKeyboardKey.enter && !isBusquedaActiva) {
-      _confirmarCobro(imprimir: true);
+      _confirmarCobro();
       return KeyEventResult.handled;
     }
 
@@ -3268,7 +3271,7 @@ class _DialogoCobroAvanzadoState extends State<_DialogoCobroAvanzado> {
             _primeraDigitacion = false;
             setState(() {});
           },
-          onSubmitted: (_) => _confirmarCobro(imprimir: true),
+          onSubmitted: (_) => _confirmarCobro(),
         ),
         const SizedBox(height: 20),
         // Cambio
@@ -3472,7 +3475,7 @@ class _DialogoCobroAvanzadoState extends State<_DialogoCobroAvanzado> {
                     textAlign: TextAlign.right,
                     decoration: const InputDecoration(prefixText: '\$ ', border: OutlineInputBorder(), isDense: true),
                     onChanged: (_) => setState(() {}),
-                    onSubmitted: (_) => _confirmarCobro(imprimir: true),
+                    onSubmitted: (_) => _confirmarCobro(),
                   ),
                 ],
               ),
@@ -3561,7 +3564,7 @@ class _DialogoCobroAvanzadoState extends State<_DialogoCobroAvanzado> {
             border: OutlineInputBorder(),
             isDense: true,
           ),
-          onSubmitted: (_) => _confirmarCobro(imprimir: true),
+          onSubmitted: (_) => _confirmarCobro(),
         ),
       ],
     );
