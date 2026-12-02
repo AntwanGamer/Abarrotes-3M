@@ -59,7 +59,7 @@ class ProductImportParser {
   }
 
   static List<List<dynamic>> _excelRows(List<int> bytes) {
-    final workbook = Excel.decodeBytes(_normalizeBuiltinFormats(bytes));
+    final workbook = Excel.decodeBytes(_normalizeExcelPackage(bytes));
     final sheets = workbook.tables;
     if (sheets.isEmpty) {
       throw const FormatException('El archivo de Excel no contiene hojas.');
@@ -69,48 +69,76 @@ class ProductImportParser {
         .toList();
   }
 
-  static List<int> _normalizeBuiltinFormats(List<int> bytes) {
+  static List<int> _normalizeExcelPackage(List<int> bytes) {
     final archive = ZipDecoder().decodeBytes(bytes);
     final stylesFile = archive.findFile('xl/styles.xml');
-    if (stylesFile == null) return bytes;
+    var changed = false;
 
-    final stylesXml = utf8.decode(stylesFile.content as List<int>);
-    var removedFormats = 0;
-    final normalizedXml = stylesXml.replaceAllMapped(
-      RegExp(r'<numFmt\b([^>]*)/>', caseSensitive: false),
-      (match) {
-        final idMatch = RegExp(
-          r'\bnumFmtId\s*=\s*"(\d+)"',
-        ).firstMatch(match.group(1)!);
-        final id = idMatch == null ? null : int.parse(idMatch.group(1)!);
-        if (id != null && id < 164) {
-          removedFormats++;
-          return '';
-        }
-        return match.group(0)!;
-      },
-    );
-    if (removedFormats == 0) return bytes;
+    if (stylesFile != null) {
+      final stylesXml = utf8.decode(stylesFile.content as List<int>);
+      var removedFormats = 0;
+      final normalizedXml = stylesXml.replaceAllMapped(
+        RegExp(r'<numFmt\b([^>]*)/>', caseSensitive: false),
+        (match) {
+          final idMatch = RegExp(
+            r'\bnumFmtId\s*=\s*"(\d+)"',
+          ).firstMatch(match.group(1)!);
+          final id = idMatch == null ? null : int.parse(idMatch.group(1)!);
+          if (id != null && id < 164) {
+            removedFormats++;
+            return '';
+          }
+          return match.group(0)!;
+        },
+      );
 
-    final correctedXml = normalizedXml.replaceAllMapped(
-      RegExp(r'<numFmts\b([^>]*)>(.*?)</numFmts>', dotAll: true),
-      (match) {
-        final formats = match.group(2)!;
-        final count = RegExp(
-          r'<numFmt\b',
-          caseSensitive: false,
-        ).allMatches(formats).length;
-        final attributes = match
-            .group(1)!
-            .replaceFirst(RegExp(r'\bcount\s*=\s*"\d+"'), 'count="$count"');
-        return '<numFmts$attributes>$formats</numFmts>';
-      },
-    );
+      if (removedFormats > 0) {
+        final correctedXml = normalizedXml.replaceAllMapped(
+          RegExp(r'<numFmts\b([^>]*)>(.*?)</numFmts>', dotAll: true),
+          (match) {
+            final formats = match.group(2)!;
+            final count = RegExp(
+              r'<numFmt\b',
+              caseSensitive: false,
+            ).allMatches(formats).length;
+            final attributes = match
+                .group(1)!
+                .replaceFirst(RegExp(r'\bcount\s*=\s*"\d+"'), 'count="$count"');
+            return '<numFmts$attributes>$formats</numFmts>';
+          },
+        );
 
-    final normalizedStyles = utf8.encode(correctedXml);
-    archive.addFile(
-      ArchiveFile(stylesFile.name, normalizedStyles.length, normalizedStyles),
-    );
+        final normalizedStyles = utf8.encode(correctedXml);
+        archive.addFile(
+          ArchiveFile(
+            stylesFile.name,
+            normalizedStyles.length,
+            normalizedStyles,
+          ),
+        );
+        changed = true;
+      }
+    }
+
+    final relationshipsFile = archive.findFile('xl/_rels/workbook.xml.rels');
+    if (relationshipsFile != null) {
+      final relationshipsXml = utf8.decode(
+        relationshipsFile.content as List<int>,
+      );
+      final normalizedRelationships = relationshipsXml.replaceAllMapped(
+        RegExp(r'(Target\s*=\s*")/xl/'),
+        (match) => '${match.group(1)}',
+      );
+      if (normalizedRelationships != relationshipsXml) {
+        final content = utf8.encode(normalizedRelationships);
+        archive.addFile(
+          ArchiveFile(relationshipsFile.name, content.length, content),
+        );
+        changed = true;
+      }
+    }
+
+    if (!changed) return bytes;
     final normalizedWorkbook = ZipEncoder().encode(archive);
     if (normalizedWorkbook == null) {
       throw const FormatException('No se pudo normalizar el archivo Excel.');

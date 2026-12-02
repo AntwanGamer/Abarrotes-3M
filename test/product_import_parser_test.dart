@@ -58,6 +58,50 @@ void main() {
     });
   });
 
+// Esto es solo para probar que el parser si pueda leer los archivos xlsx
+// en especial a como lo hace eleventa con ruta absoluta en el archivo de relaciones de la hoja de calculo
+  test('reads XLSX files with package-absolute worksheet relationships', () {
+    final workbook = Excel.createExcel();
+    final sheet = workbook.tables.values.first;
+    sheet.appendRow([
+      TextCellValue('Código'),
+      TextCellValue('Producto'),
+      TextCellValue('Existencia'),
+    ]);
+    sheet.appendRow([
+      TextCellValue('ABC-4'),
+      TextCellValue('Producto sin inventario'),
+      TextCellValue('-'),
+    ]);
+
+    final archive = ZipDecoder().decodeBytes(workbook.encode()!);
+    final relationshipsFile = archive.findFile(
+      'xl/_rels/workbook.xml.rels',
+    )!;
+    final relationshipsXml = utf8
+        .decode(
+          relationshipsFile.content as List<int>,
+        )
+        .replaceFirst(
+          'Target="worksheets/sheet1.xml"',
+          'Target="/xl/worksheets/sheet1.xml"',
+        );
+    final content = utf8.encode(relationshipsXml);
+    archive.addFile(
+      ArchiveFile(relationshipsFile.name, content.length, content),
+    );
+
+    final records = ProductImportParser.parseFile(
+      'productos.xlsx',
+      ZipEncoder().encode(archive)!,
+    );
+
+    expect(records, hasLength(1));
+    expect(records.single['codigo_barras'], 'ABC-4');
+    expect(records.single['existencia'], '0');
+    expect(records.single['usa_inventario'], false);
+  });
+
   test('reads XLSX files that declare built-in number formats as custom', () {
     final workbook = Excel.createExcel();
     final sheet = workbook.tables.values.first;
