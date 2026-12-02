@@ -1421,7 +1421,8 @@ class _DialogoCambiarTicketState extends State<_DialogoCambiarTicket> {
       setState(() => _seleccionado = (_seleccionado + 1) % total);
     } else if (key == LogicalKeyboardKey.arrowUp) {
       setState(() => _seleccionado = (_seleccionado - 1 + total) % total);
-    } else if (key == LogicalKeyboardKey.enter) {
+    } else if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
       _confirmar();
     } else if (key == LogicalKeyboardKey.escape) {
       Navigator.pop(context);
@@ -1884,7 +1885,8 @@ class _DialogoBuscarProductoState extends State<_DialogoBuscarProducto> {
       setState(() => _seleccionado = (_seleccionado + 1).clamp(0, _resultados.length - 1));
     } else if (key == LogicalKeyboardKey.arrowUp) {
       setState(() => _seleccionado = (_seleccionado - 1).clamp(0, _resultados.length - 1));
-    } else if (key == LogicalKeyboardKey.enter) {
+    } else if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
       _confirmar();
     } else if (key == LogicalKeyboardKey.escape) {
       Navigator.pop(context);
@@ -2318,7 +2320,8 @@ class _DialogoAsignarClienteState extends State<_DialogoAsignarCliente> {
       setState(() => _seleccionado = (_seleccionado + 1).clamp(0, _clientes.length - 1));
     } else if (key == LogicalKeyboardKey.arrowUp) {
       setState(() => _seleccionado = (_seleccionado - 1).clamp(0, _clientes.length - 1));
-    } else if (key == LogicalKeyboardKey.enter) {
+    } else if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
       _confirmar();
     } else if (key == LogicalKeyboardKey.escape) {
       Navigator.pop(context);

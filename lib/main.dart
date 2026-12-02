@@ -9,6 +9,7 @@ import 'services/config_env.dart';
 import 'services/database_service.dart';
 import 'services/sync_service.dart';
 import 'services/ventana_service.dart';
+import 'widgets/salida_turno.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -58,6 +59,7 @@ class MainApp extends StatefulWidget {
 
 class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
   final ValueNotifier<bool> _mostrandoRespaldoSalida = ValueNotifier<bool>(false);
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   bool _salidaEnCurso = false;
 
   @override
@@ -79,6 +81,16 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
       return AppExitResponse.cancel;
     }
     _salidaEnCurso = true;
+
+    // ¿Cerrar turno o continuar turno? (sólo si hay un turno abierto)
+    final navContext = _navigatorKey.currentContext;
+    if (navContext != null && navContext.mounted) {
+      final seguir = await confirmarSalidaConTurno(navContext);
+      if (!seguir) {
+        _salidaEnCurso = false;
+        return AppExitResponse.cancel;
+      }
+    }
 
     try {
       final isActivo = widget.isAutoBackupActivoOverride ??
@@ -121,6 +133,7 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Abarrotes 3M',
+      navigatorKey: _navigatorKey,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.theme,
       home: widget.home ?? const LoginScreen(),

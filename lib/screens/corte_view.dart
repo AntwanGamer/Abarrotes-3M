@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../app_theme.dart';
 import '../models/corte_caja.dart';
 import '../models/movimiento_caja.dart';
+import '../repositories/auth_repository.dart';
 import '../repositories/cortes_caja_repository.dart';
 import '../services/database_service.dart';
 import '../services/sync_service.dart';
@@ -152,6 +153,7 @@ class _CorteResumenDB {
 
     final whereCorte =
         esDia ? "DATE(v.fecha_venta) = CURRENT_DATE" : "v.id_corte = @idCorte";
+    final params = esDia ? const <String, dynamic>{} : {'idCorte': idCorte};
 
     // 1. Totales ventas
     final resVentas = await _db.query('''
@@ -163,7 +165,7 @@ class _CorteResumenDB {
       LEFT JOIN tbl_detalle_ventas dv ON dv.id_venta = v.id_venta
       WHERE $whereCorte
         AND v.estatus_venta::text = 'Completada'
-    ''', params: {'idCorte': idCorte});
+    ''', params: params);
 
     final rowV = resVentas.isNotEmpty ? resVentas.first.toColumnMap() : {};
     final totalVentas = parseDecimal(rowV['total_ventas']);
@@ -179,7 +181,7 @@ class _CorteResumenDB {
       WHERE $whereCorte
         AND LOWER(fp.nombre_forma_pago) LIKE '%efectivo%'
         AND v.estatus_venta::text = 'Completada'
-    ''', params: {'idCorte': idCorte});
+    ''', params: params);
     final efVentas = parseDecimal(
       resEfectivo.isNotEmpty ? resEfectivo.first.toColumnMap()['efe'] : null,
     );
@@ -191,7 +193,7 @@ class _CorteResumenDB {
       JOIN tbl_formas_pago fp ON a.id_forma_pago = fp.id_forma_pago
       WHERE ${esDia ? "DATE(a.fecha_registro) = CURRENT_DATE" : "a.id_corte = @idCorte"}
         AND LOWER(fp.nombre_forma_pago) LIKE '%efectivo%'
-    ''', params: {'idCorte': idCorte});
+    ''', params: params);
     final efAbonos = parseDecimal(
       resAbonos.isNotEmpty ? resAbonos.first.toColumnMap()['abo'] : null,
     );
@@ -206,7 +208,7 @@ class _CorteResumenDB {
         AND v.estatus_venta::text = 'Completada'
       GROUP BY fp.nombre_forma_pago
       ORDER BY subtotal DESC
-    ''', params: {'idCorte': idCorte});
+    ''', params: params);
     final metodosMap = <String, double>{};
     for (final r in resPago) {
       final m = r.toColumnMap();
@@ -226,7 +228,7 @@ class _CorteResumenDB {
         AND v.estatus_venta::text = 'Completada'
       GROUP BY d.nombre_departamento
       ORDER BY subtotal DESC
-    ''', params: {'idCorte': idCorte});
+    ''', params: params);
     final deptos = resDept
         .map((r) {
           final m = r.toColumnMap();
@@ -279,45 +281,9 @@ class _CorteResumenDB {
           : '''SELECT * FROM tbl_movimientos_caja
                WHERE id_corte = @idCorte
                ORDER BY fecha_registro DESC''',
-      params: {'idCorte': idCorte},
+      params: esDia ? const <String, dynamic>{} : {'idCorte': idCorte},
     );
     return res.map((r) => MovimientoCaja.fromMap(r.toColumnMap())).toList();
-  }
-
-  Future<void> cerrarCorte({
-    required int idCorte,
-    required double efectivoContado,
-    required double efectivoEsperado,
-  }) async {
-    final diferencia = efectivoContado - efectivoEsperado;
-    final now = DateTime.now().toIso8601String();
-
-    if (_db.isCloudOnlyMode) {
-      await _db.supabase.from('tbl_cortes_caja').update({
-        'estatus_corte': 'Cerrado',
-        'fecha_cierre': now,
-        'efectivo_contado': efectivoContado,
-        'diferencia': diferencia,
-        'fecha_actualizacion': now,
-        'sincronizado': true,
-      }).eq('id_corte', idCorte);
-      return;
-    }
-
-    await _db.query('''
-      UPDATE tbl_cortes_caja SET
-        estatus_corte       = 'Cerrado',
-        fecha_cierre        = CURRENT_TIMESTAMP,
-        efectivo_contado    = @contado,
-        diferencia          = @dif,
-        fecha_actualizacion = CURRENT_TIMESTAMP,
-        sincronizado        = FALSE
-      WHERE id_corte = @id
-    ''', params: {
-      'contado': efectivoContado,
-      'dif': diferencia,
-      'id': idCorte,
-    });
   }
 }
 
@@ -652,10 +618,15 @@ class _CorteViewState extends State<CorteView> {
                 onPressed: () async {
                   Navigator.pop(ctx);
                   try {
-                    await _repo.cerrarCorte(
-                      idCorte: c.idCorte,
+                    // Registra la diferencia como Entrada/Salida del corte
+                    // a nombre de quien cierra (igual que al salir de la app).
+                    final u = AuthRepository.instance.usuarioActual;
+                    await CortesCajaRepository.instance.cerrarTurnoConArqueo(
+                      idUsuario: u?.idUsuario ?? c.idUsuario,
+                      nombreUsuario: u == null
+                          ? (c.nombreUsuario ?? 'Usuario')
+                          : (u.nombreCompleto.isNotEmpty ? u.nombreCompleto : u.nombreUsuario),
                       efectivoContado: contado,
-                      efectivoEsperado: efectivoEsperado,
                     );
                     CortesCajaRepository.instance.limpiarCorte();
                     _cargarDatos();

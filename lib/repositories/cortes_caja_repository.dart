@@ -5,6 +5,52 @@ import '../models/helpers.dart';
 import '../models/movimiento_caja.dart';
 import '../services/database_service.dart';
 
+/// Movimiento de caja que registra la diferencia del arqueo al cerrar turno:
+/// **Entrada** si sobra efectivo, **Salida** si falta.
+class AjusteArqueo {
+  final String tipoMovimiento; // 'Entrada' | 'Salida'
+  final double monto;
+  final String concepto;
+
+  const AjusteArqueo({required this.tipoMovimiento, required this.monto, required this.concepto});
+
+  /// `null` si no hay diferencia (menos de medio centavo).
+  static AjusteArqueo? calcular({
+    required double efectivoEsperado,
+    required double efectivoContado,
+    required int idCorte,
+    required String realizadoPor,
+  }) {
+    final dif = double.parse((efectivoContado - efectivoEsperado).toStringAsFixed(2));
+    if (dif.abs() < 0.005) return null;
+    final sobrante = dif > 0;
+    final quien = realizadoPor.trim().isEmpty ? 'Usuario' : realizadoPor.trim();
+    return AjusteArqueo(
+      tipoMovimiento: sobrante ? 'Entrada' : 'Salida',
+      monto: dif.abs(),
+      concepto: '${sobrante ? 'Sobrante' : 'Faltante'} en cierre de turno #$idCorte '
+          '— corte realizado por $quien',
+    );
+  }
+}
+
+/// Resultado de cerrar un turno con arqueo.
+class ResultadoCierreTurno {
+  final int idCorte;
+  final double efectivoEsperado;
+  final double efectivoContado;
+  final AjusteArqueo? ajuste;
+
+  const ResultadoCierreTurno({
+    required this.idCorte,
+    required this.efectivoEsperado,
+    required this.efectivoContado,
+    this.ajuste,
+  });
+
+  double get diferencia => efectivoContado - efectivoEsperado;
+}
+
 /// Repositorio local-first y cloud-direct para [tbl_cortes_caja] y [tbl_movimientos_caja].
 class CortesCajaRepository {
   final DatabaseService _db;
@@ -278,6 +324,112 @@ class CortesCajaRepository {
 
     dev.log('[CortesCajaRepository] ✅ Movimiento de caja ($tipoMovimiento \$${monto.toStringAsFixed(2)}) registrado.');
     return mov;
+  }
+
+  /// Cierra el turno activo con arqueo: guarda el efectivo contado y la
+  /// diferencia, y si hay diferencia la registra como movimiento de caja del
+  /// mismo corte (Entrada si sobra, Salida si falta) a nombre de quien cierra,
+  /// para que aparezca en el corte del día. El efectivo esperado no se toca:
+  /// esperado + diferencia = contado.
+  Future<ResultadoCierreTurno> cerrarTurnoConArqueo({
+    required int idUsuario,
+    required String nombreUsuario,
+    required double efectivoContado,
+  }) async {
+    if (_corteActivo == null) {
+      throw StateError('No hay un corte de caja abierto.');
+    }
+    await refrescarCorteActivo();
+    final corte = _corteActivo!;
+    final esperado = corte.efectivoEsperado;
+    final diferencia = efectivoContado - esperado;
+    final ajuste = AjusteArqueo.calcular(
+      efectivoEsperado: esperado,
+      efectivoContado: efectivoContado,
+      idCorte: corte.idCorte,
+      realizadoPor: nombreUsuario,
+    );
+    final terminalId = _db.terminalId;
+
+    if (_db.isCloudOnlyMode) {
+      final now = DateTime.now().toIso8601String();
+      if (ajuste != null) {
+        await _db.supabase.from('tbl_movimientos_caja').insert({
+          'id_corte': corte.idCorte,
+          'id_usuario': idUsuario,
+          'tipo_movimiento': ajuste.tipoMovimiento,
+          'monto': ajuste.monto,
+          'concepto': ajuste.concepto,
+          'fecha_registro': now,
+          'sincronizado': true,
+          'terminal_origen': terminalId,
+        });
+      }
+      await _db.supabase.from('tbl_cortes_caja').update({
+        'estatus_corte': 'Cerrado',
+        'fecha_cierre': now,
+        'efectivo_contado': efectivoContado,
+        'diferencia': diferencia,
+        if (ajuste != null && ajuste.tipoMovimiento == 'Entrada')
+          'total_entradas': corte.totalEntradas + ajuste.monto,
+        if (ajuste != null && ajuste.tipoMovimiento == 'Salida')
+          'total_salidas': corte.totalSalidas + ajuste.monto,
+        'fecha_actualizacion': now,
+        'sincronizado': true,
+      }).eq('id_corte', corte.idCorte);
+    } else {
+      await _db.transaction<void>((tx) async {
+        if (ajuste != null) {
+          await tx.execute(
+            Sql.named('''INSERT INTO tbl_movimientos_caja
+               (id_corte, id_usuario, tipo_movimiento, monto, concepto,
+                fecha_registro, sincronizado, terminal_origen)
+               VALUES
+               (@idCorte, @idUsuario, @tipo, @monto, @concepto,
+                CURRENT_TIMESTAMP, FALSE, @terminal)'''),
+            parameters: {
+              'idCorte': corte.idCorte,
+              'idUsuario': idUsuario,
+              'tipo': ajuste.tipoMovimiento,
+              'monto': ajuste.monto,
+              'concepto': ajuste.concepto,
+              'terminal': terminalId,
+            },
+          );
+        }
+        await tx.execute(
+          Sql.named('''UPDATE tbl_cortes_caja SET
+               estatus_corte       = 'Cerrado',
+               fecha_cierre        = CURRENT_TIMESTAMP,
+               efectivo_contado    = @contado,
+               diferencia          = @dif,
+               total_entradas      = total_entradas + @entrada,
+               total_salidas       = total_salidas + @salida,
+               fecha_actualizacion = CURRENT_TIMESTAMP,
+               sincronizado        = FALSE,
+               terminal_origen     = @terminal
+             WHERE id_corte = @id'''),
+          parameters: {
+            'contado': efectivoContado,
+            'dif': diferencia,
+            'entrada': ajuste != null && ajuste.tipoMovimiento == 'Entrada' ? ajuste.monto : 0.0,
+            'salida': ajuste != null && ajuste.tipoMovimiento == 'Salida' ? ajuste.monto : 0.0,
+            'terminal': terminalId,
+            'id': corte.idCorte,
+          },
+        );
+      });
+    }
+
+    dev.log('[CortesCajaRepository] ✅ Turno #${corte.idCorte} cerrado por $nombreUsuario '
+        '(esperado ${esperado.toStringAsFixed(2)}, contado ${efectivoContado.toStringAsFixed(2)}).');
+    _corteActivo = null;
+    return ResultadoCierreTurno(
+      idCorte: corte.idCorte,
+      efectivoEsperado: esperado,
+      efectivoContado: efectivoContado,
+      ajuste: ajuste,
+    );
   }
 
   /// Refresca el corte activo desde PostgreSQL local o Supabase.

@@ -8,6 +8,7 @@ import '../repositories/auth_repository.dart';
 import '../repositories/cortes_caja_repository.dart';
 import '../services/database_service.dart';
 import '../services/ventana_service.dart';
+import '../widgets/salida_turno.dart';
 import 'login_screen.dart';
 import 'productos_view.dart';
 import 'ventas_view.dart';
@@ -200,9 +201,17 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _cerrarSesion(BuildContext context) async {
+    // ¿Cerrar turno (corte con arqueo) o continuar turno?
+    final usuario = _usuarioActivo;
+    final seguir = await confirmarSalidaConTurno(
+      context,
+      idUsuario: usuario.idUsuario,
+      nombreUsuario: usuario.nombreCompleto.isNotEmpty ? usuario.nombreCompleto : usuario.nombreUsuario,
+    );
+    if (!seguir || !context.mounted) return;
     CortesCajaRepository.instance.limpiarCorte();
     await AuthRepository.instance.logout();
-    if (!mounted) return;
+    if (!context.mounted) return;
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
@@ -610,6 +619,15 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(width: 6),
           ],
+
+          // Cerrar la aplicación (discreto). Pasa por la pregunta de turno y el respaldo.
+          IconButton(
+            onPressed: VentanaService.instance.cerrarAplicacion,
+            tooltip: 'Cerrar aplicación',
+            icon: const Icon(Icons.power_settings_new_rounded, size: 18, color: AppColors.textSecondary),
+            visualDensity: VisualDensity.compact,
+          ),
+          const SizedBox(width: 6),
 
           // Botón Salir (estilo eleventa a la derecha de la barra)
           InkWell(
