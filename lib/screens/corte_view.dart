@@ -19,8 +19,12 @@ class _ResumenCorte {
   /// Efectivo neto (monto - cambio) de ventas **completadas**.
   final double ventasEfectivo;
 
-  /// Efectivo de ventas del turno que después se cancelaron con devolución.
+  /// Efectivo de ventas del turno (o del día) que después se cancelaron.
   final double devolucionesEfectivo;
+
+  /// Corte del día: suma del fondo inicial de los turnos abiertos hoy.
+  /// (En el corte de cajero se usa el fondo del turno.)
+  final double fondoCaja;
   final double abonosEfectivo;
   final double gananciaTotal;
   final int numeroVentas;
@@ -34,6 +38,7 @@ class _ResumenCorte {
     this.ventasTotales = 0,
     this.ventasEfectivo = 0,
     this.devolucionesEfectivo = 0,
+    this.fondoCaja = 0,
     this.abonosEfectivo = 0,
     this.gananciaTotal = 0,
     this.numeroVentas = 0,
@@ -149,14 +154,21 @@ class _CorteResumenDB {
         }
       }
 
-      // 2b. Devoluciones en efectivo (ventas del turno canceladas)
+      // 2b. Devoluciones en efectivo (ventas del turno / del día canceladas)
       double devoluciones = 0.0;
-      if (!esDia) {
-        final canceladas = await _db.supabase
+      double fondoDia = 0.0;
+      {
+        var cQuery = _db.supabase
             .from('tbl_ventas')
             .select('id_venta')
-            .eq('estatus_venta', 'Cancelada')
-            .eq('id_corte', idCorte);
+            .eq('estatus_venta', 'Cancelada');
+        if (esDia) {
+          final now = DateTime.now();
+          cQuery = cQuery.gte('fecha_venta', DateTime(now.year, now.month, now.day).toIso8601String());
+        } else {
+          cQuery = cQuery.eq('id_corte', idCorte);
+        }
+        final canceladas = await cQuery;
         final idsCanceladas = (canceladas as List).map((v) => v['id_venta']).toList();
         if (idsCanceladas.isNotEmpty) {
           final pagosCanc = await _db.supabase
@@ -170,6 +182,16 @@ class _CorteResumenDB {
               devoluciones += (parseDecimal(p['monto']) - parseDecimal(p['cambio']));
             }
           }
+        }
+      }
+      if (esDia) {
+        final now = DateTime.now();
+        final cortesHoy = await _db.supabase
+            .from('tbl_cortes_caja')
+            .select('fondo_inicial')
+            .gte('fecha_apertura', DateTime(now.year, now.month, now.day).toIso8601String());
+        for (final c in cortesHoy) {
+          fondoDia += parseDecimal(c['fondo_inicial']);
         }
       }
 
@@ -208,6 +230,7 @@ class _CorteResumenDB {
         ventasTotales: totalVentas,
         ventasEfectivo: efVentas,
         devolucionesEfectivo: devoluciones,
+        fondoCaja: fondoDia,
         abonosEfectivo: efAbonos,
         gananciaTotal: sumaGananciaDepartamentos(ganancias),
         numeroVentas: numVentas,
@@ -250,19 +273,27 @@ class _CorteResumenDB {
       resEfectivo.isNotEmpty ? resEfectivo.first.toColumnMap()['efe'] : null,
     );
 
-    // 2b. Devoluciones en efectivo: ventas del turno que se cancelaron.
-    double devoluciones = 0.0;
-    if (!esDia) {
-      final resDev = await _db.query('''
-        SELECT COALESCE(SUM(pv.monto - COALESCE(pv.cambio,0)), 0) AS dev
-        FROM tbl_pagos_venta pv
-        JOIN tbl_ventas v ON pv.id_venta = v.id_venta
-        JOIN tbl_formas_pago fp ON pv.id_forma_pago = fp.id_forma_pago
-        WHERE v.id_corte = @idCorte
-          AND LOWER(fp.nombre_forma_pago) LIKE '%efectivo%'
-          AND v.estatus_venta::text = 'Cancelada'
-      ''', params: params);
-      devoluciones = parseDecimal(resDev.isNotEmpty ? resDev.first.toColumnMap()['dev'] : null);
+    // 2b. Devoluciones en efectivo: ventas del turno (o del día) canceladas.
+    final resDev = await _db.query('''
+      SELECT COALESCE(SUM(pv.monto - COALESCE(pv.cambio,0)), 0) AS dev
+      FROM tbl_pagos_venta pv
+      JOIN tbl_ventas v ON pv.id_venta = v.id_venta
+      JOIN tbl_formas_pago fp ON pv.id_forma_pago = fp.id_forma_pago
+      WHERE $whereCorte
+        AND LOWER(fp.nombre_forma_pago) LIKE '%efectivo%'
+        AND v.estatus_venta::text = 'Cancelada'
+    ''', params: params);
+    final devoluciones = parseDecimal(resDev.isNotEmpty ? resDev.first.toColumnMap()['dev'] : null);
+
+    // 2c. Corte del día: fondo inicial de todos los turnos abiertos hoy.
+    double fondoDia = 0.0;
+    if (esDia) {
+      final resFondo = await _db.query('''
+        SELECT COALESCE(SUM(fondo_inicial), 0) AS fondo
+        FROM tbl_cortes_caja
+        WHERE DATE(fecha_apertura) = CURRENT_DATE
+      ''');
+      fondoDia = parseDecimal(resFondo.isNotEmpty ? resFondo.first.toColumnMap()['fondo'] : null);
     }
 
     // 3. Abonos en efectivo
@@ -329,6 +360,7 @@ class _CorteResumenDB {
       ventasTotales: totalVentas,
       ventasEfectivo: efVentas,
       devolucionesEfectivo: devoluciones,
+      fondoCaja: fondoDia,
       abonosEfectivo: efAbonos,
       gananciaTotal: sumaGananciaDepartamentos(ganancias),
       numeroVentas: numVentas,
@@ -616,6 +648,7 @@ class _CorteViewState extends State<CorteView> {
         .fold(0.0, (a, m) => a + m.monto);
     final ventasEfectivoBrutas =
         _resumen.ventasEfectivo + _resumen.devolucionesEfectivo;
+    final fondo = esCajero ? c.fondoInicial : _resumen.fondoCaja;
     final horaActual = TimeOfDay.now().format(context);
     final fechaActual = _fmFecha(DateTime.now());
 
@@ -665,27 +698,22 @@ class _CorteViewState extends State<CorteView> {
                   const Divider(height: 20),
                   _buildFilaTicket('Ventas Totales:',
                       _fm(_resumen.ventasTotales)),
-                  if (esCajero) ...[
-                    _buildFilaTicket(
-                        'Fondo Inicial:', _fm(c.fondoInicial)),
-                    _buildFilaTicket(
-                        'Ventas en Efectivo:', _fm(ventasEfectivoBrutas)),
-                  ],
+                  _buildFilaTicket('Fondo Inicial:', _fm(fondo)),
+                  _buildFilaTicket(
+                      'Ventas en Efectivo:', _fm(ventasEfectivoBrutas)),
                   _buildFilaTicket('Abonos en Efectivo:',
                       _fm(_resumen.abonosEfectivo)),
                   _buildFilaTicket(
                       'Entradas de Efectivo:', '+ ${_fm(entradas)}'),
                   _buildFilaTicket(
                       'Salidas de Efectivo:', '- ${_fm(salidas)}'),
-                  if (esCajero)
-                    _buildFilaTicket('Devoluciones en Efectivo:',
-                        '- ${_fm(_resumen.devolucionesEfectivo)}'),
+                  _buildFilaTicket('Devoluciones en Efectivo:',
+                      '- ${_fm(_resumen.devolucionesEfectivo)}'),
                   const Divider(height: 20),
-                  if (esCajero)
-                    _buildFilaTicket(
+                  _buildFilaTicket(
                         'TOTAL EN CAJA:',
                         _fm(totalDineroEnCaja(
-                          fondo: c.fondoInicial,
+                          fondo: fondo,
                           ventasEfectivo: ventasEfectivoBrutas,
                           abonosEfectivo: _resumen.abonosEfectivo,
                           entradas: entradas,
@@ -1114,6 +1142,8 @@ class _CorteViewState extends State<CorteView> {
     // Efectivo de todas las ventas del turno (las canceladas se restan aparte).
     final ventasEfectivoBrutas =
         _resumen.ventasEfectivo + _resumen.devolucionesEfectivo;
+    // Fondo: el del turno, o la suma de los turnos abiertos hoy en el corte del día.
+    final fondo = esCajero ? c.fondoInicial : _resumen.fondoCaja;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1125,9 +1155,10 @@ class _CorteViewState extends State<CorteView> {
           colorValor: const Color(0xFF0284C7),
         ),
 
-        // Dinero en Caja: sólo en el corte de cajero y sólo de lectura. Se
-        // calcula con los movimientos del turno; no se edita desde aquí.
-        if (esCajero) ...[
+        // Dinero en Caja (sólo lectura): con los movimientos del turno en el
+        // corte de cajero, o de todos los turnos de hoy en el corte del día.
+        // No se edita desde aquí.
+        ...[
           const SizedBox(height: 20),
           _buildSeccionTitulo(Icons.calculate_outlined, 'Dinero en Caja'),
           const SizedBox(height: 10),
@@ -1140,7 +1171,7 @@ class _CorteViewState extends State<CorteView> {
             ),
             child: Column(
               children: [
-                _buildFilaDinero('Fondo de caja', _fm(c.fondoInicial)),
+                _buildFilaDinero(esCajero ? 'Fondo de caja' : 'Fondo de caja (turnos del día)', _fm(fondo)),
                 _buildFilaDinero('Ventas en Efectivo',
                     '+ ${_fm(ventasEfectivoBrutas)}',
                     colorValor: AppColors.success),
@@ -1163,7 +1194,7 @@ class _CorteViewState extends State<CorteView> {
                             fontWeight: FontWeight.bold, fontSize: 13)),
                     Text(
                       _fm(totalDineroEnCaja(
-                        fondo: c.fondoInicial,
+                        fondo: fondo,
                         ventasEfectivo: ventasEfectivoBrutas,
                         abonosEfectivo: _resumen.abonosEfectivo,
                         entradas: totalEntradas,

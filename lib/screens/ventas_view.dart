@@ -2432,6 +2432,8 @@ class _DialogoReimprimirTicket extends StatefulWidget {
 class _DialogoReimprimirTicketState extends State<_DialogoReimprimirTicket> {
   Map<String, dynamic>? _datos;
   ConfiguracionNegocio? _config;
+  TicketImpresion? _ticket;
+  String? _error;
   bool _cargando = true;
 
   @override
@@ -2444,9 +2446,12 @@ class _DialogoReimprimirTicketState extends State<_DialogoReimprimirTicket> {
     try {
       final res = await VentasRepository.instance.obtenerUltimaVentaCompletada();
       final conf = await CatalogosRepository.instance.obtenerConfiguracion();
-      if (mounted) setState(() { _datos = res; _config = conf; _cargando = false; });
-    } catch (_) {
-      if (mounted) setState(() => _cargando = false);
+      // El ticket se arma aquí (no en build) para que un dato inesperado se
+      // muestre como error con botón de cerrar, en vez de dejar la pantalla atorada.
+      final ticket = res == null ? null : TicketImpresion.desdeVentaCompleta(res, esReimpresion: true);
+      if (mounted) setState(() { _datos = res; _config = conf; _ticket = ticket; _cargando = false; });
+    } catch (e) {
+      if (mounted) setState(() { _error = '$e'; _cargando = false; });
     }
   }
 
@@ -2456,7 +2461,17 @@ class _DialogoReimprimirTicketState extends State<_DialogoReimprimirTicket> {
       return const AlertDialog(content: SizedBox(height: 100, child: Center(child: CircularProgressIndicator())));
     }
 
-    if (_datos == null) {
+    if (_error != null) {
+      return AlertDialog(
+        title: const Text('Reimprimir Último Ticket'),
+        content: Text('No se pudo preparar el último ticket:\n$_error'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cerrar [ESC]')),
+        ],
+      );
+    }
+
+    if (_datos == null || _ticket == null) {
       return AlertDialog(
         title: const Text('Reimprimir Último Ticket'),
         content: const Text('No se encontraron ventas completadas recientemente en esta terminal.'),
@@ -2476,7 +2491,7 @@ class _DialogoReimprimirTicketState extends State<_DialogoReimprimirTicket> {
 
     return TicketDialog.desdeTicket(
       configuracion: confActual,
-      ticket: TicketImpresion.desdeVentaCompleta(_datos!, esReimpresion: true),
+      ticket: _ticket!,
     );
   }
 }

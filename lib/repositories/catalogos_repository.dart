@@ -73,6 +73,48 @@ class CatalogosRepository {
     return res.map((r) => Departamento.fromMap(r.toColumnMap())).toList();
   }
 
+  /// Departamentos dados de baja (estatus 'Inactivo'), para la pestaña Restaurar.
+  Future<List<Departamento>> obtenerDepartamentosInactivos() async {
+    if (_db.isCloudOnlyMode) {
+      final res = await _db.supabase
+          .from('tbl_departamentos')
+          .select()
+          .eq('estatus', 'Inactivo')
+          .order('nombre_departamento', ascending: true);
+      return (res as List).map((r) => Departamento.fromMap(r as Map<String, dynamic>)).toList();
+    }
+
+    final res = await _db.query(
+      "SELECT * FROM tbl_departamentos WHERE estatus::text = 'Inactivo' ORDER BY nombre_departamento ASC",
+    );
+    return res.map((r) => Departamento.fromMap(r.toColumnMap())).toList();
+  }
+
+  /// Restaura un departamento dado de baja (estatus 'Activo'). Sus productos
+  /// anteriores no regresan: al darlo de baja se pasaron a "Sin Departamento".
+  Future<void> restaurarDepartamento(int idDepartamento) async {
+    final now = DateTime.now().toIso8601String();
+
+    if (_db.isCloudOnlyMode) {
+      await _db.supabase.from('tbl_departamentos').update({
+        'estatus': 'Activo',
+        'fecha_actualizacion': now,
+        'terminal_origen': _db.terminalId,
+      }).eq('id_departamento', idDepartamento);
+      return;
+    }
+
+    await _db.query(
+      '''UPDATE tbl_departamentos SET
+         estatus = 'Activo',
+         fecha_actualizacion = @now,
+         sincronizado = FALSE,
+         terminal_origen = @terminal
+         WHERE id_departamento = @id''',
+      params: {'now': now, 'terminal': _db.terminalId, 'id': idDepartamento},
+    );
+  }
+
   /// Obtiene todos los productos asignados al departamento, incluidos los inactivos.
   Future<List<ProductoDepartamentoResumen>> obtenerProductosDeDepartamento(int idDepartamento) async {
     if (_db.isCloudOnlyMode) {

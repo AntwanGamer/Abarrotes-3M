@@ -74,9 +74,15 @@ class Producto {
       tipoVenta: parsePgString(map['tipo_venta'], defaultValue: 'Unidad'),
       precioCosto: parseDecimal(map['precio_costo']),
       precioVenta: parseDecimal(map['precio_venta']),
-      precioMayoreo: map['precio_mayoreo'] != null ? parseDecimal(map['precio_mayoreo']) : null,
-      cantidadMayoreo: map['cantidad_mayoreo'] != null ? parseDecimal(map['cantidad_mayoreo']) : null,
-      usaInventario: map['usa_inventario'] != null ? parseBool(map['usa_inventario']) : true,
+      precioMayoreo: map['precio_mayoreo'] != null
+          ? parseDecimal(map['precio_mayoreo'])
+          : null,
+      cantidadMayoreo: map['cantidad_mayoreo'] != null
+          ? parseDecimal(map['cantidad_mayoreo'])
+          : null,
+      usaInventario: map['usa_inventario'] != null
+          ? parseBool(map['usa_inventario'])
+          : true,
       existencia: parseDecimal(map['existencia']),
       inventarioMinimo: parseDecimal(map['inventario_minimo']),
       inventarioMaximo: parseDecimal(map['inventario_maximo']),

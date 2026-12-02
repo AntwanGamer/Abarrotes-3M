@@ -555,6 +555,112 @@ class ProductosRepository {
     dev.log('[ProductosRepository] ✅ Producto actualizado: ${producto.codigoBarras}');
   }
 
+  /// Código del registro base oculto de "Artículo común" (siempre inactivo a
+  /// propósito; no se ofrece para restaurar).
+  static const String codigoArticuloComun = 'ART-COMUN';
+
+  /// Productos dados de baja (estatus 'Inactivo') con el nombre de su
+  /// departamento, para la pestaña Restaurar. Excluye el artículo común.
+  Future<List<ProductoConDepartamento>> obtenerInactivos({String? busqueda}) async {
+    final q = busqueda?.trim() ?? '';
+    if (_db.isCloudOnlyMode) {
+      var query = _db.supabase
+          .from('tbl_productos')
+          .select('*, tbl_departamentos(nombre_departamento)')
+          .eq('estatus', 'Inactivo')
+          .neq('codigo_barras', codigoArticuloComun);
+      if (q.isNotEmpty) {
+        query = query.or('descripcion.ilike.%$q%,codigo_barras.ilike.%$q%');
+      }
+      final res = await query.order('descripcion', ascending: true);
+      return (res as List).map((r) {
+        final m = Map<String, dynamic>.from(r as Map);
+        final dept = m['tbl_departamentos'];
+        final deptoNom = (dept is Map ? dept['nombre_departamento'] : null)?.toString() ?? 'Sin Departamento';
+        return ProductoConDepartamento(producto: Producto.fromMap(m), nombreDepartamento: deptoNom);
+      }).toList();
+    }
+
+    var sql = '''
+      SELECT p.*, COALESCE(d.nombre_departamento, 'Sin Departamento') AS nombre_departamento
+      FROM tbl_productos p
+      LEFT JOIN tbl_departamentos d ON p.id_departamento = d.id_departamento
+      WHERE p.estatus::text = 'Inactivo'
+        AND p.codigo_barras <> @articuloComun
+    ''';
+    final params = <String, dynamic>{'articuloComun': codigoArticuloComun};
+    if (q.isNotEmpty) {
+      sql += ' AND (LOWER(p.descripcion) LIKE @q OR LOWER(p.codigo_barras) LIKE @q)';
+      params['q'] = '%${q.toLowerCase()}%';
+    }
+    sql += ' ORDER BY p.descripcion ASC';
+    final result = await _db.query(sql, params: params);
+    return result.map((r) {
+      final m = r.toColumnMap();
+      return ProductoConDepartamento(producto: Producto.fromMap(m), nombreDepartamento: parsePgString(m['nombre_departamento']));
+    }).toList();
+  }
+
+  /// Restaura un producto dado de baja (estatus 'Activo'). Si su departamento
+  /// sigue inactivo, lo pasa a "Sin Departamento" para que no quede oculto.
+  Future<void> restaurar(int idProducto) async {
+    final now = DateTime.now().toIso8601String();
+
+    if (_db.isCloudOnlyMode) {
+      final prod = await _db.supabase
+          .from('tbl_productos')
+          .select('id_departamento, tbl_departamentos(estatus)')
+          .eq('id_producto', idProducto)
+          .maybeSingle();
+      if (prod == null) throw StateError('El producto ya no existe.');
+      final dept = prod['tbl_departamentos'];
+      final deptoActivo = dept is Map && dept['estatus']?.toString() == 'Activo';
+      int? idSinDepartamento;
+      if (!deptoActivo) {
+        final sinDepto = await _db.supabase
+            .from('tbl_departamentos')
+            .select('id_departamento')
+            .ilike('nombre_departamento', 'Sin Departamento')
+            .eq('estatus', 'Activo')
+            .order('id_departamento')
+            .limit(1)
+            .maybeSingle();
+        if (sinDepto != null) idSinDepartamento = parseIntSafe(sinDepto['id_departamento']);
+      }
+      await _db.supabase.from('tbl_productos').update({
+        'estatus': 'Activo',
+        'id_departamento': ?idSinDepartamento,
+        'fecha_actualizacion': now,
+        'terminal_origen': _db.terminalId,
+      }).eq('id_producto', idProducto);
+      dev.log('[ProductosRepository] Producto restaurado en Supabase: $idProducto');
+      return;
+    }
+
+    await _db.query(
+      '''UPDATE tbl_productos p SET
+         estatus = 'Activo',
+         id_departamento = CASE
+           WHEN EXISTS (SELECT 1 FROM tbl_departamentos d
+                        WHERE d.id_departamento = p.id_departamento
+                          AND d.estatus::text = 'Activo')
+             THEN p.id_departamento
+           ELSE COALESCE(
+             (SELECT d2.id_departamento FROM tbl_departamentos d2
+              WHERE LOWER(TRIM(d2.nombre_departamento)) = 'sin departamento'
+                AND d2.estatus::text = 'Activo'
+              ORDER BY d2.id_departamento LIMIT 1),
+             p.id_departamento)
+         END,
+         fecha_actualizacion = @now,
+         sincronizado = FALSE,
+         terminal_origen = @terminal
+         WHERE p.id_producto = @id''',
+      params: {'now': now, 'terminal': _db.terminalId, 'id': idProducto},
+    );
+    dev.log('[ProductosRepository] Producto restaurado: $idProducto');
+  }
+
   /// Elimina lógicamente un producto (cambia estatus a 'Inactivo').
   Future<void> eliminar(int idProducto) async {
     final now = DateTime.now().toIso8601String();

@@ -86,6 +86,8 @@ class _ProductosViewState extends State<ProductosView> {
             const SizedBox(width: 6),
             _buildBotonTab('Eliminar', Icons.delete_outline_rounded),
             const SizedBox(width: 6),
+            _buildBotonTab('Restaurar', Icons.restore_from_trash_rounded),
+            const SizedBox(width: 6),
           ],
           _buildBotonTab('Departamentos', Icons.folder_outlined),
           const SizedBox(width: 6),
@@ -146,6 +148,8 @@ class _ProductosViewState extends State<ProductosView> {
         );
       case 'Eliminar':
         return _PestanaEliminar(onEliminado: () => setState(() => _subOpcion = 'Catálogo'));
+      case 'Restaurar':
+        return _PestanaRestaurar(onDepartamentosCambiados: _cargarDepartamentos);
       case 'Departamentos':
         return _PestanaDepartamentos(departamentos: _departamentos, onDepartamentosCambiados: _cargarDepartamentos);
       case 'Ventas por Periodo':
@@ -1194,6 +1198,246 @@ class _PestanaEliminarState extends State<_PestanaEliminar> {
       ),
     );
   }
+}
+
+// =============================================================================
+// 3b. SUB-PESTAÑA: RESTAURAR (departamentos y productos dados de baja)
+// =============================================================================
+class _PestanaRestaurar extends StatefulWidget {
+  final Future<void> Function() onDepartamentosCambiados;
+
+  const _PestanaRestaurar({required this.onDepartamentosCambiados});
+
+  @override
+  State<_PestanaRestaurar> createState() => _PestanaRestaurarState();
+}
+
+class _PestanaRestaurarState extends State<_PestanaRestaurar> {
+  final _busquedaCtrl = TextEditingController();
+  List<Departamento> _departamentos = [];
+  List<ProductoConDepartamento> _productos = [];
+  bool _cargando = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  @override
+  void dispose() {
+    _busquedaCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _cargar() async {
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+    try {
+      final deptos = await CatalogosRepository.instance.obtenerDepartamentosInactivos();
+      final prods = await ProductosRepository.instance.obtenerInactivos(busqueda: _busquedaCtrl.text);
+      if (!mounted) return;
+      setState(() {
+        _departamentos = deptos;
+        _productos = prods;
+        _cargando = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'No se pudieron cargar los registros dados de baja: $e';
+        _cargando = false;
+      });
+    }
+  }
+
+  void _mensaje(String texto, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(texto),
+      backgroundColor: error ? AppColors.error : Colors.green.shade700,
+    ));
+  }
+
+  Future<void> _restaurarDepartamento(Departamento d) async {
+    try {
+      await CatalogosRepository.instance.restaurarDepartamento(d.idDepartamento);
+      await widget.onDepartamentosCambiados();
+      _mensaje('Departamento "${d.nombreDepartamento}" restaurado (ACTIVO).');
+      await _cargar();
+    } catch (e) {
+      _mensaje('No se pudo restaurar el departamento: $e', error: true);
+    }
+  }
+
+  Future<void> _restaurarProducto(ProductoConDepartamento item) async {
+    try {
+      await ProductosRepository.instance.restaurar(item.producto.idProducto);
+      _mensaje('Producto "${item.producto.descripcion}" restaurado (ACTIVO).');
+      await _cargar();
+    } catch (e) {
+      _mensaje('No se pudo restaurar el producto: $e', error: true);
+    }
+  }
+
+  Widget _chipInactivo() => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFEE2E2),
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: const Color(0xFFFCA5A5)),
+        ),
+        child: const Text(
+          'INACTIVO',
+          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFFB91C1C)),
+        ),
+      );
+
+  Widget _botonRestaurar(VoidCallback onPressed) => OutlinedButton.icon(
+        onPressed: onPressed,
+        icon: const Icon(Icons.restore_rounded, size: 16),
+        label: const Text('Restaurar'),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: Colors.green.shade800,
+          side: BorderSide(color: Colors.green.shade300),
+          visualDensity: VisualDensity.compact,
+        ),
+      );
+
+  Widget _titulo(IconData icono, String texto, int cantidad) => Row(
+        children: [
+          Icon(icono, size: 18, color: const Color(0xFF475569)),
+          const SizedBox(width: 8),
+          Text('$texto ($cantidad)',
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF334155))),
+        ],
+      );
+
+  Widget _vacio(String texto) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF1F5F9),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Center(
+          child: Text(texto, style: const TextStyle(fontSize: 12, color: Color(0xFF64748B), fontStyle: FontStyle.italic)),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    if (_cargando) return const Center(child: CircularProgressIndicator());
+    if (_error != null) {
+      return Center(child: Text(_error!, style: const TextStyle(color: AppColors.error)));
+    }
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'RESTAURAR DEPARTAMENTOS Y PRODUCTOS',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFFD97706), letterSpacing: 1.1),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Registros dados de baja (estatus INACTIVO). Al restaurarlos vuelven a estatus ACTIVO.',
+            style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+          ),
+          const SizedBox(height: 20),
+
+          // Departamentos
+          _titulo(Icons.folder_off_outlined, 'Departamentos dados de baja', _departamentos.length),
+          const SizedBox(height: 4),
+          const Text(
+            'Al darse de baja, sus productos pasaron a "Sin Departamento"; restaurar el departamento no los regresa.',
+            style: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+          ),
+          const SizedBox(height: 8),
+          _departamentos.isEmpty
+              ? _vacio('- No hay departamentos dados de baja -')
+              : Card(
+                  margin: EdgeInsets.zero,
+                  child: Column(
+                    children: [
+                      for (final d in _departamentos)
+                        ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.folder_outlined, color: Color(0xFF64748B)),
+                          title: Text(d.nombreDepartamento),
+                          subtitle: _filaChip(),
+                          trailing: _botonRestaurar(() => _restaurarDepartamento(d)),
+                        ),
+                    ],
+                  ),
+                ),
+          const SizedBox(height: 24),
+
+          // Productos
+          _titulo(Icons.inventory_2_outlined, 'Productos dados de baja', _productos.length),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: 420,
+            child: TextField(
+              controller: _busquedaCtrl,
+              decoration: InputDecoration(
+                hintText: 'Buscar por descripción o código de barras',
+                prefixIcon: const Icon(Icons.search_rounded),
+                border: const OutlineInputBorder(),
+                isDense: true,
+                suffixIcon: IconButton(
+                  tooltip: 'Buscar',
+                  icon: const Icon(Icons.arrow_forward_rounded),
+                  onPressed: _cargar,
+                ),
+              ),
+              onSubmitted: (_) => _cargar(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          _productos.isEmpty
+              ? _vacio(_busquedaCtrl.text.trim().isEmpty
+                  ? '- No hay productos dados de baja -'
+                  : '- Ningún producto dado de baja coincide con la búsqueda -')
+              : Card(
+                  margin: EdgeInsets.zero,
+                  child: Column(
+                    children: [
+                      for (final item in _productos)
+                        ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.inventory_2_outlined, color: Color(0xFF64748B)),
+                          title: Text(item.producto.descripcion),
+                          subtitle: Row(
+                            children: [
+                              _chipInactivo(),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  '${item.producto.codigoBarras} · ${item.nombreDepartamento}',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                              ),
+                            ],
+                          ),
+                          trailing: _botonRestaurar(() => _restaurarProducto(item)),
+                        ),
+                    ],
+                  ),
+                ),
+        ],
+      ),
+    );
+  }
+
+  Widget _filaChip() => Align(alignment: Alignment.centerLeft, child: _chipInactivo());
 }
 
 // =============================================================================

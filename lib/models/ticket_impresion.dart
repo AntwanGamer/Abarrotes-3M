@@ -1,3 +1,4 @@
+import 'helpers.dart';
 import 'venta.dart';
 import 'venta_detalle.dart';
 
@@ -56,8 +57,10 @@ class TicketImpresion {
   }) {
     final venta = datos['venta'] as Venta;
     final detalles = datos['detalles'] as List<VentaDetalle>;
+    // En modo local PostgreSQL entrega `monto` y `cambio` (numeric) como
+    // texto ("24.00"); se normalizan a número para la vista previa y la impresión.
     final pagos = (datos['pagos'] as List?)
-            ?.map((p) => Map<String, dynamic>.from(p as Map))
+            ?.map((p) => normalizarPago(Map<String, dynamic>.from(p as Map)))
             .toList() ??
         <Map<String, dynamic>>[];
     return TicketImpresion(
@@ -82,15 +85,27 @@ class TicketImpresion {
     );
   }
 
-  /// Nombre visible de una forma de pago.
-  static String nombrePago(Map<String, dynamic> p) =>
-      (p['nombre_forma_pago'] ?? p['metodo'] ?? 'Pago').toString();
+  /// Copia de [p] con `monto` y `cambio` como `double` y el nombre de la forma
+  /// de pago como texto, vengan como número, texto o bytes de PostgreSQL.
+  static Map<String, dynamic> normalizarPago(Map<String, dynamic> p) => {
+        ...p,
+        if (p['monto'] != null) 'monto': parseDecimal(p['monto']),
+        'cambio': parseDecimal(p['cambio']),
+        if (p['nombre_forma_pago'] != null) 'nombre_forma_pago': parsePgString(p['nombre_forma_pago']),
+      };
 
-  /// Monto de una forma de pago ([total] si no viene).
-  double montoPago(Map<String, dynamic> p) => (p['monto'] as num?)?.toDouble() ?? total;
+  /// Nombre visible de una forma de pago.
+  static String nombrePago(Map<String, dynamic> p) {
+    final v = p['nombre_forma_pago'] ?? p['metodo'];
+    return v == null ? 'Pago' : parsePgString(v, defaultValue: 'Pago');
+  }
+
+  /// Monto de una forma de pago ([total] si no viene). Acepta número, texto
+  /// o bytes de PostgreSQL (antes un `as num` sobre "24.00" tronaba el ticket).
+  double montoPago(Map<String, dynamic> p) => p['monto'] == null ? total : parseDecimal(p['monto']);
 
   /// Cambio de una forma de pago (0 si no viene).
-  static double cambioPago(Map<String, dynamic> p) => (p['cambio'] as num?)?.toDouble() ?? 0.0;
+  static double cambioPago(Map<String, dynamic> p) => parseDecimal(p['cambio']);
 
   /// Cantidad como la muestra el ticket: entera sin decimales, a granel con 2.
   static String formatoCantidad(double c) =>
